@@ -1,0 +1,68 @@
+# Compila el motor en Linux, ejecuta las pruebas, renderiza los ejemplos en la
+# GPU (software) y genera el APK de Android.
+#
+# "Boton en la nube": en GitHub > Actions > "Nioro Build" > Run workflow,
+# escribe la carpeta de tu juego y descarga el APK desde "Artifacts".
+name: Nioro Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      game:
+        description: "Carpeta del juego a convertir en APK"
+        default: "examples/juego-esquiva"
+        required: true
+      name:
+        description: "Nombre de la app"
+        default: "Esquiva"
+        required: true
+
+jobs:
+  desktop:
+    name: PC (Linux) + pruebas
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencias
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgles-dev libegl-dev libglfw3-dev xvfb mesa-utils
+      - name: Compilar
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+      - name: Pruebas
+        run: ctest --test-dir build --output-on-failure
+      - name: Renderizar ejemplos
+        run: |
+          mkdir -p capturas
+          for g in examples/*/; do
+            n=$(basename "$g")
+            xvfb-run -a ./build/runtime/desktop/nioro-player "$g" --frames 90 \
+              --width 1280 --height 720 --screenshot "capturas/$n.png"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capturas
+          path: capturas/
+
+  android:
+    name: Android APK
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Compilar APK
+        run: |
+          GAME="${{ github.event.inputs.game || 'examples/juego-esquiva' }}"
+          NAME="${{ github.event.inputs.name || 'Esquiva' }}"
+          python3 tools/nioro.py apk "$GAME" --name "$NAME"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: dist/*.apk

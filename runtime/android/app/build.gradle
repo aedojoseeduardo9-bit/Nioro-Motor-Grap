@@ -1,0 +1,85 @@
+// Reproductor Android de Nioro Motor Grap (100% nativo: NativeActivity + C++).
+//
+// Propiedades (se pasan con -P, el CLI tools/nioro.py lo hace por ti):
+//   nioroGame      carpeta del juego (con main.js)       [examples/hola-cubo]
+//   nioroAppName   nombre visible de la app               [Nioro Juego]
+//   nioroAppId     identificador del paquete              [com.nioro.juego]
+//   nioroVersion   version visible                        [1.0]
+//   nioroKeystore, nioroKeystorePassword, nioroKeyAlias, nioroKeyPassword
+//                  firma de publicacion (opcional; sin ellas se firma con la
+//                  clave de depuracion y el APK se puede instalar igual)
+plugins {
+    id 'com.android.application'
+}
+
+def nioroRoot = rootProject.file('../..')
+def nioroGame = file(project.findProperty('nioroGame') ?: new File(nioroRoot, 'examples/hola-cubo'))
+def nioroAppName = project.findProperty('nioroAppName') ?: 'Nioro Juego'
+def nioroAppId = project.findProperty('nioroAppId') ?: 'com.nioro.juego'
+def nioroVersion = project.findProperty('nioroVersion') ?: '1.0'
+def stagedAssets = layout.buildDirectory.dir('nioro-assets').get().asFile
+
+android {
+    namespace 'com.nioro.player'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId nioroAppId
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName nioroVersion
+        manifestPlaceholders = [appName: nioroAppName]
+
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+        }
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_static'
+            }
+        }
+    }
+
+    signingConfigs {
+        nioroRelease {
+            if (project.hasProperty('nioroKeystore')) {
+                storeFile file(project.property('nioroKeystore'))
+                storePassword project.property('nioroKeystorePassword')
+                keyAlias project.property('nioroKeyAlias')
+                keyPassword project.property('nioroKeyPassword')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig project.hasProperty('nioroKeystore') ? signingConfigs.nioroRelease : signingConfigs.debug
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+        }
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs = [stagedAssets]
+        }
+    }
+}
+
+// Copia el juego dentro del APK (assets/game/...).
+def stageGame = tasks.register('nioroStageGame', Sync) {
+    from nioroGame
+    into new File(stagedAssets, 'game')
+    doFirst {
+        if (!new File(nioroGame, 'main.js').exists()) {
+            throw new GradleException("No se encontro main.js en ${nioroGame}")
+        }
+    }
+}
+tasks.named('preBuild') { dependsOn stageGame }

@@ -1,0 +1,20 @@
+# Compilacion
+build/
+build-*/
+dist/
+games/*/build/
+# Android
+runtime/android/.gradle/
+runtime/android/app/build/
+runtime/android/app/.cxx/
+runtime/android/local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+# IDE
+.idea/
+.vscode/
+*.iml
+.DS_Store
+__pycache__/
