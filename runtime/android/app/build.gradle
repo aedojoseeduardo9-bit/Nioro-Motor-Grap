@@ -5,6 +5,8 @@
 //   nioroAppName   nombre visible de la app               [Nioro Juego]
 //   nioroAppId     identificador del paquete              [com.nioro.juego]
 //   nioroVersion   version visible                        [1.0]
+//   nioroInstallPerm  true = permiso para instalar APK (solo la app del editor)
+//   nioroLegacyJni    true = librerias comprimidas (plantilla de "Compilar APK")
 //   nioroKeystore, nioroKeystorePassword, nioroKeyAlias, nioroKeyPassword
 //                  firma de publicacion (opcional; sin ellas se firma con la
 //                  clave de depuracion y el APK se puede instalar igual)
@@ -68,6 +70,18 @@ android {
     sourceSets {
         main {
             assets.srcDirs = [stagedAssets]
+            // La app del editor necesita permiso para instalar los APK que compila.
+            if (project.findProperty('nioroInstallPerm') == 'true') {
+                manifest.srcFile 'src/main/AndroidManifestEditor.xml'
+            }
+        }
+    }
+
+    // Plantilla para "Compilar APK": librerias comprimidas, asi el APK se puede
+    // reempaquetar sin preocuparse por su alineacion.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = project.findProperty('nioroLegacyJni') == 'true'
         }
     }
 }

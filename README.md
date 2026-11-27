@@ -34,6 +34,10 @@ con OpenGL ES 3.0 y exportación directa a **APK de Android**.
 - **Física**: gravedad, rebotes, choques, suelo, triggers y rayos.
 - **Interfaz**: fuente propia con tildes y ñ, botones, imágenes, joystick táctil, multitáctil.
 - **Guardar datos**: récords y progreso con `storage`.
+- **Biblioteca de 113.568 elementos**: objetos, animaciones, texturas, físicas y efectos ([docs/biblioteca.md](docs/biblioteca.md)).
+- **Compilar APK dentro de la app**, sin Android Studio (compilador y firmador de APK propios).
+- **Asistente Nioro IA** (Claude Opus 5.5) en un globo flotante animado.
+- **Animaciones** en toda la app y biblioteca `anim` (curvas, resortes, transiciones) para tus juegos.
 
 Todo esto está **escrito desde cero** dentro del motor: no usa programas ni librerías externas para
 imágenes, sonido, física, partículas ni texto.
@@ -48,7 +52,9 @@ imágenes, sonido, física, partículas ni texto.
 [Releases → nioro-ultima](https://github.com/aedojoseeduardo9-bit/Nioro-Motor-Grap/releases/tag/nioro-ultima).
 Instrucciones en [docs/instalar.md](docs/instalar.md) y cómo se usa en [docs/usar-la-app.md](docs/usar-la-app.md).
 
-![Nioro Motor Grap](docs/editor.png)
+![Nioro Motor Grap con el asistente Nioro IA](docs/editor.png)
+
+![Biblioteca](docs/biblioteca.png)
 
 ## Empezar en 1 minuto (Linux)
 
@@ -64,6 +70,7 @@ Otros ejemplos:
 
 | Ejemplo | Qué muestra |
 |---|---|
+| `examples/biblioteca` | galería de la biblioteca: objetos, animaciones, texturas, físicas, efectos |
 | `examples/menu` | la app "Nioro Juegos": menú que abre todos los juegos |
 | `examples/pelota-colores` | 2D estilo Color Flow: toca para saltar, sonido, música, partículas, récord |
 | `examples/mascota` | mascota virtual estilo Pocket Pip: pixel art en código, botones, guardado en tiempo real |
@@ -129,5 +136,6 @@ tests/             pruebas
 - [Biblioteca de materiales](docs/materiales.md)
 - [Android y APK](docs/android.md)
 - [Mis juegos y el motor](docs/mis-juegos.md)
+- [Biblioteca (113.568 elementos)](docs/biblioteca.md)
 - [Pedidos para la biblioteca](docs/pedidos.md)
 - [Hoja de ruta](docs/roadmap.md)

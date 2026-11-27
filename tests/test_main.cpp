@@ -4,10 +4,13 @@
 #include <set>
 #include <string>
 
+#include <algorithm>
 #include <cstring>
 
 #include "png_samples.h"
+#include "nioro/android/ApkBuilder.h"
 #include "nioro/audio/Audio.h"
+#include "nioro/core/Crypto.h"
 #include "nioro/core/Inflate.h"
 #include "nioro/core/Math.h"
 #include "nioro/physics/Physics.h"
@@ -195,7 +198,72 @@ static void testPhysics() {
     CHECK(w.raycast(s, Vec3(0, 10, 0), Vec3(0, -1, 0), 50, d) == ball);
 }
 
+static std::string hex(const uint8_t* d, size_t n) {
+    static const char* k = "0123456789abcdef";
+    std::string s;
+    for (size_t i = 0; i < n; ++i) { s += k[d[i] >> 4]; s += k[d[i] & 15]; }
+    return s;
+}
+
+static void testCrypto() {
+    auto h1 = Sha256::hash(reinterpret_cast<const uint8_t*>("abc"), 3);
+    CHECK(hex(h1.data(), 32) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    auto h0 = Sha256::hash(nullptr, 0);
+    CHECK(hex(h0.data(), 32) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    std::string m(1000000, 'a');
+    Sha256 inc;
+    for (size_t i = 0; i < m.size(); i += 777) inc.update(reinterpret_cast<const uint8_t*>(m.data()) + i, std::min<size_t>(777, m.size() - i));
+    auto hm = inc.finish();
+    CHECK(hex(hm.data(), 32) == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+}
+
+// Firma de prueba: debe coincidir byte a byte con "openssl dgst -sha256 -sign".
+extern std::vector<uint8_t> nioroTestSign(const std::string& msg);
+
+static std::vector<uint8_t> axmlDePrueba(bool utf8, const std::vector<std::string>& strs) {
+    std::vector<uint8_t> pool;
+    auto w16 = [](std::vector<uint8_t>& v, uint32_t x) { v.push_back(uint8_t(x)); v.push_back(uint8_t(x >> 8)); };
+    auto w32 = [&](std::vector<uint8_t>& v, uint32_t x) { w16(v, x & 0xFFFF); w16(v, x >> 16); };
+    std::vector<uint8_t> data;
+    std::vector<uint32_t> offs;
+    for (const auto& s : strs) {
+        offs.push_back(static_cast<uint32_t>(data.size()));
+        if (utf8) { data.push_back(uint8_t(s.size())); data.push_back(uint8_t(s.size())); data.insert(data.end(), s.begin(), s.end()); data.push_back(0); }
+        else { w16(data, static_cast<uint32_t>(s.size())); for (char c : s) w16(data, uint8_t(c)); w16(data, 0); }
+    }
+    while (data.size() % 4) data.push_back(0);
+    uint32_t hdr = 28, start = hdr + 4 * static_cast<uint32_t>(strs.size());
+    w16(pool, 1); w16(pool, hdr); w32(pool, start + static_cast<uint32_t>(data.size()));
+    w32(pool, static_cast<uint32_t>(strs.size())); w32(pool, 0); w32(pool, utf8 ? 0x100 : 0); w32(pool, start); w32(pool, 0);
+    for (uint32_t o : offs) w32(pool, o);
+    pool.insert(pool.end(), data.begin(), data.end());
+    std::vector<uint8_t> resto = {0x80, 0x01, 0x08, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04};  // otro chunk
+    std::vector<uint8_t> x;
+    w16(x, 3); w16(x, 8); w32(x, static_cast<uint32_t>(8 + pool.size() + resto.size()));
+    x.insert(x.end(), pool.begin(), pool.end());
+    x.insert(x.end(), resto.begin(), resto.end());
+    return x;
+}
+
+static void testApk() {
+    auto sig = nioroTestSign("Nioro Motor Grap");
+    CHECK(hex(sig.data(), sig.size()) == "0925d78af6fbf96544f06690050b4c76ade9a87275e19565ece74f185174d76f38f2441624787f01b1f8acba6d926b751e0236875a97fd6b67682fe07e31f7e34c213fe3272dfc3aa0599791b03392930c09f38bf46cc7e8f27c93318ce34515dee8665aaad0212e53296f2cec91547fe6f6797d971f3b2ad836de9eaf03414372b239c187c6d923d9becdfbbe3333fa02500c6a6437b188d0e8fa8be6adea035c3807b528628733dd56f8d38118e835a5472fdcf33691a4857dde00fa206f9d62fed483693d9aa24c0d963534d834b549c5d1bb76593edbe25fddc27a7ffb2c238bed474e9b02250eb43addc06a0b6bc2bb148102da7cd20847e3da9df6ed6a");
+    CHECK(makeAppId("Mi Juego 2!") == "com.nioro.mijuego2");
+    for (bool utf8 : {false, true}) {
+        auto x = axmlDePrueba(utf8, {"package", kApkTemplateId, kApkTemplateLabel, std::string(kApkTemplateId) + ".PERMISO", "otro"});
+        std::vector<uint8_t> a, b;
+        CHECK(rewriteManifest(x, {{kApkTemplateId, "com.nioro.esquivaconnombrelargo"}, {kApkTemplateLabel, "Esquiva Ñandú"}}, true, a));
+        CHECK(rewriteManifest(a, {{"com.nioro.esquivaconnombrelargo", kApkTemplateId}, {"Esquiva Ñandú", kApkTemplateLabel}}, true, b));
+        CHECK(b == x);  // ida y vuelta exacta
+        CHECK(a.size() > x.size());
+        std::string sa(a.begin(), a.end());
+        CHECK(sa.find(utf8 ? "com.nioro.esquivaconnombrelargo.PERMISO" : "c") != std::string::npos);
+    }
+}
+
 int main() {
+    testCrypto();
+    testApk();
     testMaterials();
     testMath();
     testScene();

@@ -20,7 +20,10 @@ Regla del dueño: **todo se crea desde cero** dentro del motor, imitando lo que 
 | 12 | Ejemplo estilo Star Nova | Star Nova | ✅ v0.3 (`examples/aventura-3d`) |
 | 18 | Instalar en Windows, Mac y Android | todos | ✅ v0.4 (Releases → nioro-ultima) |
 | 19 | Usar Nioro Motor Grap directamente (app con editor) | todos | ✅ v0.5 |
-| 20 | Botón "Compilar APK" dentro de la app | todos | ⏳ siguiente |
+| 20 | Botón "Compilar APK" dentro de la app | todos | ✅ v0.6 (compilador y firmador propios) |
+| 21 | Asistente de código con IA (globo flotante animado) | todos | ✅ v0.6 (Claude Opus 5.5) |
+| 22 | Animaciones en toda la app | todos | ✅ v0.6 |
+| 23 | Más de 90.000 objetos, animaciones, texturas, físicas | todos | ✅ v0.6 (113.568 + 64.000 materiales) |
 | 13 | Modelos 3D con animaciones (personajes) | Star Nova | ⏳ siguiente |
 | 14 | Sombras | Star Nova | ⏳ |
 | 15 | Multijugador por Wi-Fi | Color Flow | ⏳ |

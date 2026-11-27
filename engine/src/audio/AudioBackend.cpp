@@ -225,7 +225,10 @@ public:
         if (pcm_) snd_pcm_close(pcm_);
     }
 
+    static void silencio(const char*, int, const char*, int, const char*, ...) {}
+
     bool open() {
+        snd_lib_error_set_handler(&AlsaBackend::silencio);  // sin mensajes si no hay tarjeta de sonido
         if (snd_pcm_open(&pcm_, "default", SND_PCM_STREAM_PLAYBACK, 0) < 0) {
             pcm_ = nullptr;
             return false;

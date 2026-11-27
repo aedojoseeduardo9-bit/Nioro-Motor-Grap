@@ -235,3 +235,54 @@ const rayo = physics.raycast([0, 10, 0], [0, -1, 0], 50);   // {entity, distance
 Opciones del cuerpo: `mass`, `static`, `bounce`, `friction`, `trigger`, `kinematic` (lo mueves tú y empuja a
 los demás), `shape` (`"sphere"`/`"box"`, por defecto según la forma), `size`, `offset`, `gravityScale`, `lockZ`
 (juegos 2D).
+
+## Animaciones (`anim`)
+
+```js
+anim.ease.outBack(t)                       // curvas: linear, inQuad, outQuad, inOutQuad, outCubic,
+                                           // inOutCubic, outBack, inBack, outElastic, outBounce
+const x = anim.spring("boton", destino);   // sigue al destino con un resorte (rebota)
+const y = anim.approach("panel", destino, 8);   // se acerca suave, sin rebote
+anim.tween(obj, { x: 5, alpha: 0 }, 0.5, "outBack", () => console.log("listo"));
+anim.pulse(1)                              // 0..1 que late 1 vez por segundo
+anim.progress(inicio, 0.4, retraso)        // 0..1 desde un momento dado
+```
+
+## Biblioteca (`biblioteca`)
+
+Más de **113.000 elementos** listos, todos generados por el motor (ver [biblioteca.md](biblioteca.md)):
+
+```js
+const arbol = biblioteca.crear("Árbol/Pino/Otoño/Grande", { position: [2, 0, 0] });   // objeto
+biblioteca.animar(arbol, "Balancear/Lenta/Suave");          // animación (objetos o entidades)
+cubo.setImage(biblioteca.textura("Ladrillos/Fuego"));        // textura generada
+biblioteca.aplicarFisica(pelota, "Pelota de goma/Luna");     // física
+biblioteca.efecto("Fuegos artificiales/Oro", [0, 3, 0]);     // efecto de partículas
+biblioteca.objetos.lista("robot", 20)                         // buscar (ids)
+biblioteca.objetos.nombre(id)                                 // nombre completo
+biblioteca.buscar("fuego")                                    // en todas las categorías
+```
+
+Los nombres pueden ser parciales y sin tildes: `"arbol otono grande"` funciona. Los objetos
+son grupos de piezas: `obj.setPosition()`, `obj.setRotation()`, `obj.setScale()`, `obj.position.x`,
+`obj.addBody({...})`, `obj.onCollide(fn)`, `obj.destroy()`.
+
+## Internet (`net`)
+
+```js
+const r = await net.request({ url: "https://...", method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+console.log(r.status, r.body, r.error);
+```
+
+Usa la conexión del sistema (WinHTTP en Windows, curl en Mac/Linux, Java en Android) y no
+congela el juego.
+
+## Sistema (`system`, `files`)
+
+```js
+system.buildApk(carpeta, "Mi Juego")    // compila un APK (devuelve la ruta o "ERROR: ...")
+system.exportProject(carpeta, "Mi Juego")  // .zip para Windows / Mac / Linux
+system.clipboard = "texto"; system.open(ruta);
+files.read(ruta); files.write(ruta, texto); files.list(carpeta); files.projectsDir
+nioro.include("otro.js")                 // carga otro archivo del juego
+```

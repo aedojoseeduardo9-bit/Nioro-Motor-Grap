@@ -16,6 +16,9 @@ add_library(nioro_engine STATIC
   src/render/Particles.cpp
   src/core/Inflate.cpp
   src/core/Zip.cpp
+  src/core/Http.cpp
+  src/core/Crypto.cpp
+  src/android/ApkBuilder.cpp
   src/audio/Audio.cpp
   src/audio/AudioBackend.cpp
   src/physics/Physics.cpp
@@ -32,7 +35,7 @@ if(ANDROID)
   target_link_libraries(nioro_engine PUBLIC GLESv3 OpenSLES log)
 elseif(WIN32)
   # Sonido: WinMM (incluido en Windows).
-  target_link_libraries(nioro_engine PUBLIC winmm)
+  target_link_libraries(nioro_engine PUBLIC winmm winhttp)
 elseif(APPLE)
   # Sonido: CoreAudio (AudioToolbox, incluido en macOS).
   target_link_libraries(nioro_engine PUBLIC "-framework AudioToolbox" "-framework CoreFoundation")

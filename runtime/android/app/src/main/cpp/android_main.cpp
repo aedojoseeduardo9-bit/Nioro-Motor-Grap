@@ -2,11 +2,13 @@
 // NativeActivity + EGL + OpenGL ES 3.0. El juego (main.js y recursos) va
 // dentro del APK en assets/game/ y se ejecuta con el motor de JS embebido.
 #include <EGL/egl.h>
+#include <jni.h>
 #include <android/asset_manager.h>
 #include <android/input.h>
 #include <android/keycodes.h>
 #include <android_native_app_glue.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <sys/stat.h>
@@ -97,6 +99,139 @@ void surfaceSize(App& a, int& w, int& h) {
     h = eh;
 }
 
+// ---------------------------------------------------------------------------
+// Java del sistema llamado desde C++ (JNI): internet y guardar/instalar APK.
+// No hay codigo Java propio: se usan clases que ya trae Android.
+// ---------------------------------------------------------------------------
+JavaVM* gVm = nullptr;
+jobject gActivity = nullptr;  // NativeActivity (referencia global de native_app_glue)
+
+struct JniScope {
+    JNIEnv* env = nullptr;
+    bool attached = false;
+    JniScope() {
+        if (gVm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+            gVm->AttachCurrentThread(&env, nullptr);
+            attached = true;
+        }
+        env->PushLocalFrame(128);
+    }
+    ~JniScope() {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->PopLocalFrame(nullptr);
+        if (attached) gVm->DetachCurrentThread();
+    }
+    bool failed() {
+        if (!env->ExceptionCheck()) return false;
+        env->ExceptionClear();
+        return true;
+    }
+};
+
+std::string readStream(JNIEnv* env, jobject stream) {
+    std::string out;
+    if (!stream) return out;
+    jclass isCls = env->FindClass("java/io/InputStream");
+    jmethodID read = env->GetMethodID(isCls, "read", "([B)I");
+    jmethodID close = env->GetMethodID(isCls, "close", "()V");
+    jbyteArray buf = env->NewByteArray(16384);
+    for (;;) {
+        jint n = env->CallIntMethod(stream, read, buf);
+        if (env->ExceptionCheck() || n < 0) break;
+        size_t at = out.size();
+        out.resize(at + n);
+        env->GetByteArrayRegion(buf, 0, n, reinterpret_cast<jbyte*>(&out[at]));
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    env->CallVoidMethod(stream, close);
+    return out;
+}
+
+nioro::HttpResponse androidHttp(const nioro::HttpRequest& req) {
+    nioro::HttpResponse res;
+    JniScope j;
+    JNIEnv* env = j.env;
+    jclass urlCls = env->FindClass("java/net/URL");
+    jobject url = env->NewObject(urlCls, env->GetMethodID(urlCls, "<init>", "(Ljava/lang/String;)V"),
+                                 env->NewStringUTF(req.url.c_str()));
+    if (j.failed()) { res.error = "URL no valida"; return res; }
+    jobject conn = env->CallObjectMethod(url, env->GetMethodID(urlCls, "openConnection", "()Ljava/net/URLConnection;"));
+    if (j.failed() || !conn) { res.error = "Sin conexion"; return res; }
+    jclass http = env->FindClass("java/net/HttpURLConnection");
+    env->CallVoidMethod(conn, env->GetMethodID(http, "setRequestMethod", "(Ljava/lang/String;)V"), env->NewStringUTF(req.method.c_str()));
+    env->CallVoidMethod(conn, env->GetMethodID(http, "setConnectTimeout", "(I)V"), 20000);
+    env->CallVoidMethod(conn, env->GetMethodID(http, "setReadTimeout", "(I)V"), req.timeoutSeconds * 1000);
+    jmethodID setProp = env->GetMethodID(http, "setRequestProperty", "(Ljava/lang/String;Ljava/lang/String;)V");
+    for (const auto& h : req.headers)
+        env->CallVoidMethod(conn, setProp, env->NewStringUTF(h.first.c_str()), env->NewStringUTF(h.second.c_str()));
+    if (!req.body.empty()) {
+        env->CallVoidMethod(conn, env->GetMethodID(http, "setDoOutput", "(Z)V"), JNI_TRUE);
+        jobject os = env->CallObjectMethod(conn, env->GetMethodID(http, "getOutputStream", "()Ljava/io/OutputStream;"));
+        if (j.failed() || !os) { res.error = "Sin conexion a internet"; return res; }
+        jbyteArray body = env->NewByteArray(static_cast<jsize>(req.body.size()));
+        env->SetByteArrayRegion(body, 0, static_cast<jsize>(req.body.size()), reinterpret_cast<const jbyte*>(req.body.data()));
+        jclass osCls = env->FindClass("java/io/OutputStream");
+        env->CallVoidMethod(os, env->GetMethodID(osCls, "write", "([B)V"), body);
+        env->CallVoidMethod(os, env->GetMethodID(osCls, "close", "()V"));
+        if (j.failed()) { res.error = "Error enviando datos"; return res; }
+    }
+    jint code = env->CallIntMethod(conn, env->GetMethodID(http, "getResponseCode", "()I"));
+    if (j.failed()) { res.error = "Sin conexion a internet"; return res; }
+    res.status = code;
+    jobject stream = code >= 400 ? env->CallObjectMethod(conn, env->GetMethodID(http, "getErrorStream", "()Ljava/io/InputStream;"))
+                                 : env->CallObjectMethod(conn, env->GetMethodID(http, "getInputStream", "()Ljava/io/InputStream;"));
+    if (j.failed()) stream = nullptr;
+    res.body = readStream(env, stream);
+    env->CallVoidMethod(conn, env->GetMethodID(http, "disconnect", "()V"));
+    return res;
+}
+
+// Guarda el APK en Descargas/Nioro y abre el instalador de Android (Android 10+).
+std::string androidSaveApk(const std::vector<uint8_t>& apk, const std::string& fileName) {
+    JniScope j;
+    JNIEnv* env = j.env;
+    jclass ver = env->FindClass("android/os/Build$VERSION");
+    jint sdk = env->GetStaticIntField(ver, env->GetStaticFieldID(ver, "SDK_INT", "I"));
+    if (sdk < 29) return "ERROR: guardar el APK necesita Android 10 o mas nuevo (este es " + std::to_string(sdk) + ")";
+    const char* mime = "application/vnd.android.package-archive";
+    jclass actCls = env->GetObjectClass(gActivity);
+    jobject resolver = env->CallObjectMethod(gActivity, env->GetMethodID(actCls, "getContentResolver", "()Landroid/content/ContentResolver;"));
+    jclass cvCls = env->FindClass("android/content/ContentValues");
+    jobject cv = env->NewObject(cvCls, env->GetMethodID(cvCls, "<init>", "()V"));
+    jmethodID put = env->GetMethodID(cvCls, "put", "(Ljava/lang/String;Ljava/lang/String;)V");
+    env->CallVoidMethod(cv, put, env->NewStringUTF("_display_name"), env->NewStringUTF(fileName.c_str()));
+    env->CallVoidMethod(cv, put, env->NewStringUTF("mime_type"), env->NewStringUTF(mime));
+    env->CallVoidMethod(cv, put, env->NewStringUTF("relative_path"), env->NewStringUTF("Download/Nioro"));
+    jclass dl = env->FindClass("android/provider/MediaStore$Downloads");
+    jobject collection = env->GetStaticObjectField(dl, env->GetStaticFieldID(dl, "EXTERNAL_CONTENT_URI", "Landroid/net/Uri;"));
+    jclass crCls = env->FindClass("android/content/ContentResolver");
+    jobject uri = env->CallObjectMethod(resolver, env->GetMethodID(crCls, "insert", "(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;"), collection, cv);
+    if (j.failed() || !uri) return "ERROR: no se pudo crear el archivo en Descargas";
+    jobject os = env->CallObjectMethod(resolver, env->GetMethodID(crCls, "openOutputStream", "(Landroid/net/Uri;)Ljava/io/OutputStream;"), uri);
+    if (j.failed() || !os) return "ERROR: no se pudo escribir en Descargas";
+    jclass osCls = env->FindClass("java/io/OutputStream");
+    jmethodID write = env->GetMethodID(osCls, "write", "([BII)V");
+    const size_t chunk = 1 << 20;
+    jbyteArray buf = env->NewByteArray(chunk);
+    for (size_t off = 0; off < apk.size(); off += chunk) {
+        jsize n = static_cast<jsize>(std::min(chunk, apk.size() - off));
+        env->SetByteArrayRegion(buf, 0, n, reinterpret_cast<const jbyte*>(apk.data() + off));
+        env->CallVoidMethod(os, write, buf, 0, n);
+        if (j.failed()) return "ERROR: fallo al escribir el APK";
+    }
+    env->CallVoidMethod(os, env->GetMethodID(osCls, "close", "()V"));
+    // Abrir el instalador.
+    jclass intentCls = env->FindClass("android/content/Intent");
+    jobject intent = env->NewObject(intentCls, env->GetMethodID(intentCls, "<init>", "(Ljava/lang/String;)V"),
+                                    env->NewStringUTF("android.intent.action.VIEW"));
+    env->CallObjectMethod(intent, env->GetMethodID(intentCls, "setDataAndType", "(Landroid/net/Uri;Ljava/lang/String;)Landroid/content/Intent;"),
+                          uri, env->NewStringUTF(mime));
+    env->CallObjectMethod(intent, env->GetMethodID(intentCls, "addFlags", "(I)Landroid/content/Intent;"), 0x00000001 | 0x10000000);
+    env->CallVoidMethod(gActivity, env->GetMethodID(actCls, "startActivity", "(Landroid/content/Intent;)V"), intent);
+    if (j.failed()) return "Descargas/Nioro/" + fileName + " (abrelo desde la app Archivos para instalarlo)";
+    return "Descargas/Nioro/" + fileName;
+}
+
 void installAssetReader(android_app* app) {
     AAssetManager* mgr = app->activity->assetManager;
     nioro::fs::setReader([mgr](const std::string& path) -> std::optional<std::string> {
@@ -134,6 +269,8 @@ void onAppCmd(android_app* app, int32_t cmd) {
                 int w, h;
                 surfaceSize(a, w, h);
                 a.engine = std::make_unique<nioro::Engine>();
+                a.engine->hooks.http = androidHttp;
+                a.engine->hooks.saveApk = androidSaveApk;
                 if (app->activity->internalDataPath) {
                     std::string base = app->activity->internalDataPath;
                     a.engine->setSaveDir(base);
@@ -242,6 +379,8 @@ void android_main(android_app* app) {
     app->onAppCmd = onAppCmd;
     app->onInputEvent = onInput;
     installAssetReader(app);
+    gVm = app->activity->vm;
+    gActivity = app->activity->clazz;
 
     while (true) {
         int events = 0;

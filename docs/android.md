@@ -48,3 +48,25 @@ NIORO_KEYSTORE_PASSWORD='tu-contraseña' python3 tools/nioro.py apk games/mi-jue
 
 Sin `--keystore`, el APK se firma con la clave de depuración: se puede instalar y probar,
 pero no subir a Google Play.
+
+## Compilar APK dentro de la app
+
+El botón **Exportar → Compilar APK** de Nioro Motor Grap crea el APK sin Android Studio:
+toma una plantilla (el reproductor del motor ya compilado, que viaja dentro de la app), le
+pone tu juego, cambia el nombre y el identificador (`com.nioro.<nombre>`) y lo firma con
+**APK Signature Scheme v2**. Todo está escrito desde cero (ZIP, manifiesto binario, SHA-256,
+RSA) en `engine/src/android/ApkBuilder.cpp`, y en cada compilación de GitHub se comprueba con
+`apksigner`, la herramienta oficial de Google.
+
+La firma usa la **clave de pruebas de Nioro** (pública, como la "debug key" de Android): sirve
+para instalar y compartir tus juegos. Para Google Play, compila con tu propia clave:
+
+```bash
+python3 tools/nioro.py apk games/mi-juego --release --keystore mi-clave.jks
+```
+
+También desde la terminal, con la plantilla:
+
+```bash
+./build/tools/materials/nioro-apk dist/plantilla.apk games/mi-juego mi-juego.apk --name "Mi Juego"
+```

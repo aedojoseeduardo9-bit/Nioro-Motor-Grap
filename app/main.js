@@ -5,7 +5,7 @@
 // =============================================================================
 
 const ANDROID = nioro.platform === "android";
-const VERSION = "0.5";
+const VERSION = "0.6";
 const COL = {
   fondo: [0.07, 0.07, 0.1], panel: [0.12, 0.12, 0.17], panel2: [0.17, 0.17, 0.24], borde: [0.25, 0.25, 0.34],
   acento: [1, 0.6, 0.2], texto: [0.93, 0.93, 0.96], tenue: [0.58, 0.6, 0.7], rojo: [0.92, 0.27, 0.32],
@@ -19,10 +19,11 @@ const PALABRAS = new Set(("const let var function return if else for while do br
   "this true false null undefined of in typeof instanceof switch case default try catch finally throw async await " +
   "import export static get set").split(" "));
 const APIS = new Set(("nioro scene materials input ui storage audio particles physics images files system Math " +
-  "console JSON Date Array Object String Number").split(" "));
+  "console JSON Date Array Object String Number anim net").split(" "));
 
 scene.camera.set2D(0, 0, 10);
 scene.environment.background(COL.fondo);
+nioro.include("animacion.js");
 
 // ---------------------------------------------------------------- Plantillas
 const VACIO_3D = `// Mi juego 3D - creado con Nioro Motor Grap
@@ -77,12 +78,23 @@ const dentro = (p, x, y, w, h) => p.x >= x && p.x <= x + w && p.y >= y && p.y <=
 let avisoTexto = "", avisoColor = COL.verde, avisoT = 0;
 function aviso(t, color) { avisoTexto = t; avisoColor = color || COL.verde; avisoT = 3; }
 
+// Boton animado: crece al pasar el raton, se hunde al pulsar y rebota al soltar.
 function boton(texto, x, y, w, h, o) {
   o = o || {};
-  const fondo = o.fondo || COL.panel2;
-  const r = ui.button("", x, y, w, h, { background: [fondo[0], fondo[1], fondo[2], o.alfa === undefined ? 1 : o.alfa] });
-  const size = ajustar(texto, o.size || Math.min(h * 0.38, 18 * s), w - 12 * s);
-  ui.text(texto, x + w / 2, y + (h - size) / 2, { size, align: "center", color: o.color || COL.texto });
+  const id = "b:" + (o.id || texto + "@" + Math.round(y / 8));
+  const p = input.pointer;
+  const encima = !ANDROID && dentro(p, x, y, w, h);
+  const pulsado = p.down && dentro(p, x, y, w, h);
+  const esc = A.spring(id, pulsado ? 0.92 : encima ? 1.04 : 1, { stiffness: 420, damping: 16 });
+  const luz = A.approach(id + "l", encima || pulsado ? 1 : 0, 12);
+  const r = ui.button("", x, y, w, h, { background: [0, 0, 0, 0] });
+  const fondo = o.fondo || COL.panel2, alfa = o.alfa === undefined ? 1 : o.alfa;
+  const ew = w * esc, eh = h * esc, ex = x + (w - ew) / 2, ey = y + (h - eh) / 2;
+  if (luz > 0.01) rrect(ex - 3 * s, ey - 3 * s, ew + 6 * s, eh + 6 * s, Math.min(10 * s, eh / 2) + 3 * s, conAlfa(fondo, 0.25 * luz * alfa));
+  rrect(ex, ey, ew, eh, Math.min(8 * s, eh / 2), conAlfa(aclarar(fondo, 0.12 * luz), alfa));
+  const size = ajustar(texto, (o.size || Math.min(h * 0.38, 18 * s)) * esc, ew - 12 * s);
+  ui.text(texto, x + w / 2, ey + (eh - size) / 2, { size, align: "center", color: o.color || COL.texto });
+  if (r) audio.play("click", { volume: 0.25 });
   return r;
 }
 
@@ -124,7 +136,7 @@ function abrirProyecto(dir) {
   proyecto = { dir, nombre: nombreDe(dir) };
   listarArchivos();
   abrirArchivo("main.js");
-  pantalla = "editor";
+  irA("editor");
   foco = "codigo";
 }
 function listarArchivos() {
@@ -442,10 +454,13 @@ function dibujarCodigo(x, y, w, h) {
     }
   }
   // Cursor
-  if (foco === "codigo" && Math.floor(nioro.time * 2) % 2 === 0) {
+  if (foco === "codigo") {
     const cyv = doc.cy - s0, cxv = doc.cx - sx;
+    const px = A.spring("cursorX", tx + cxv * cw, { stiffness: 900, damping: 45 });
+    const py = A.spring("cursorY", y + cyv * lh, { stiffness: 900, damping: 45 });
+    const brillo = 0.55 + 0.45 * Math.cos(nioro.time * 6);
     if (cyv >= 0 && cyv < visibles && cxv >= 0 && cxv <= colsVis)
-      ui.rect(tx + cxv * cw - 1 * s, y + cyv * lh + 2 * s, 2 * s, lh - 4 * s, COL.acento);
+      ui.rect(px - 1 * s, py + 2 * s, 2.5 * s, lh - 4 * s, conAlfa(COL.acento, brillo));
   }
   // Barra de desplazamiento
   if (doc.lineas.length > visibles) {
@@ -456,13 +471,14 @@ function dibujarCodigo(x, y, w, h) {
 }
 
 // ---------------------------------------------------------------- Campo de texto de una linea
-const campos = { nombre: "", buscar: "" };
-function campo(id, x, y, w, h, placeholder) {
+const campos = { nombre: "", buscar: "", chat: "", clave: "" };
+function campo(id, x, y, w, h, placeholder, secreto) {
   for (const t of input.newTouches) if (dentro(t, x, y, w, h)) foco = id;
-  ui.rect(x, y, w, h, foco === id ? COL.panel2 : COL.panel);
-  ui.rect(x, y + h - 2 * s, w, 2 * s, foco === id ? COL.acento : COL.borde);
+  const activo = A.approach("campo" + id, foco === id ? 1 : 0, 10);
+  rrect(x, y, w, h, 6 * s, A.mixColor(COL.panel, COL.panel2, activo));
+  ui.rect(x + w / 2 * (1 - activo), y + h - 2 * s, w * activo, 2 * s, COL.acento);
   const size = Math.min(h * 0.4, 18 * s);
-  const v = campos[id];
+  const v = secreto && campos[id] ? "•".repeat(Math.min(30, campos[id].length)) : campos[id];
   const t = v || placeholder;
   ui.text(t, x + 10 * s, y + (h - size) / 2, { size: ajustar(t, size, w - 20 * s), color: v ? COL.texto : COL.tenue });
   if (foco === id && Math.floor(nioro.time * 2) % 2 === 0)
@@ -472,7 +488,7 @@ function teclaCampo(id, ev) {
   if (ev.char !== undefined) { if (!input.key("Ctrl")) campos[id] += ev.char; return; }
   if (ev.key === "Backspace") campos[id] = Array.from(campos[id]).slice(0, -1).join("");
   if (ev.key === "V" && input.key("Ctrl")) campos[id] += portapapeles().split("\n")[0];
-  if (ev.key === "Enter") foco = null;
+  if (ev.key === "Enter") { if (id === "chat") IA.enviarAhora = true; else foco = null; }
 }
 
 // ---------------------------------------------------------------- Teclado en pantalla (movil)
@@ -483,7 +499,8 @@ const TECLADO = {
 let tecladoPagina = "letras", mayus = false;
 function altoTeclado() { return Math.min(56 * s, H * 0.075) * 5 + 8 * s; }
 function teclado(eventos) {
-  const kh = Math.min(56 * s, H * 0.075), y0 = H - altoTeclado();
+  const sube = A.spring("teclado", 1, { from: 0, stiffness: 260, damping: 22 });
+  const kh = Math.min(56 * s, H * 0.075), y0 = H - altoTeclado() * sube;
   ui.rect(0, y0, W, H - y0, [0.05, 0.05, 0.08]);
   TECLADO[tecladoPagina].forEach((fila, f) => {
     const teclas = typeof fila === "string" ? Array.from(fila) : fila;
@@ -564,7 +581,7 @@ function cargarAyuda(colsMax) {
 }
 
 // ---------------------------------------------------------------- Biblioteca
-let bibTab = "materiales", bibSel = 0, bibScroll = 0, bibResultados = null, bibBusqueda = null;
+let bibTab = "objetos", bibSel = 0, bibScroll = 0, bibResultados = null, bibBusqueda = null, bibTabT = 0;
 const FORMAS = ["cube", "sphere", "cylinder", "cone", "torus", "ring", "plane", "quad", "disc", "arc"];
 const PARTICULAS = {
   "Explosión": `particles.burst({ position: [0, 1, 0], count: 60, color: [1, 0.7, 0.2], colorEnd: [1, 0.2, 0], size: 0.4, speed: 6, life: 0.9, gravity: [0, -6, 0] });`,
@@ -579,7 +596,7 @@ function insertarEnCodigo(t) {
   foto("insertar");
   insertar(t);
   doc.seguir = true;
-  pantalla = "editor";
+  irA("editor");
   foco = "codigo";
   aviso("Insertado en " + doc.archivo);
 }
@@ -615,11 +632,12 @@ nioro.onUpdate((dt) => {
   const eventos = [];
   for (const k of input.keyEvents) eventos.push({ key: k });
   for (const ch of Array.from(input.text)) eventos.push({ char: ch });
-  const conTeclado = foco && (ANDROID || mostrarTecladoPC) && pantalla !== "proyectos";
+  const conTeclado = foco && (ANDROID || mostrarTecladoPC) && (pantalla !== "proyectos" || foco === "chat" || foco === "clave");
+  if (!conTeclado) A.reset("teclado");
   const altoTec = conTeclado ? altoTeclado() : 0;
 
-  mostrarVista(pantalla === "biblioteca" && (bibTab === "materiales" || bibTab === "formas"));
-  if (formaEntidad && !(pantalla === "biblioteca" && bibTab === "formas")) { formaEntidad.destroy(); formaEntidad = null; }
+  mostrarVista(pantalla === "biblioteca" && bibTab !== "sonidos");
+  if (pantalla !== "biblioteca" && vistaClave) limpiarVista();
 
   if (pantalla === "proyectos") pantallaProyectos(barra);
   else if (pantalla === "nuevo") pantallaNuevo(barra, altoTec);
@@ -633,43 +651,57 @@ nioro.onUpdate((dt) => {
   for (const ev of eventos) {
     if (ev.key === "Escape") { foco = null; continue; }
     if (foco === "codigo" && pantalla === "editor" && doc) teclaCodigo(ev);
-    else if (foco === "nombre" || foco === "buscar") teclaCampo(foco, ev);
+    else if (foco === "nombre" || foco === "buscar" || foco === "chat" || foco === "clave") teclaCampo(foco, ev);
     else if (ev.key === "F5" && proyecto) jugar();
   }
   if (doc && doc.ultimo === "char" && eventos.some((e) => e.key && e.key.length > 1 && e.key !== "Space" && e.key !== "Shift")) doc.ultimo = "";
 
-  // Aviso
+  // Asistente IA (encima de todo)
+  dibujarPanelIA(altoTec);
+  dibujarGlobo(altoTec);
+
+  // Aviso: sube rebotando y se desvanece
   if (avisoT > 0) {
     avisoT -= dt;
-    const size = 16 * s, w = anchoTexto(avisoTexto, size) + 40 * s;
-    const y = H - altoTec - 90 * s;
-    ui.rect((W - w) / 2, y, w, 40 * s, [avisoColor[0] * 0.4, avisoColor[1] * 0.4, avisoColor[2] * 0.4, Math.min(1, avisoT)]);
-    ui.text(avisoTexto, W / 2, y + 12 * s, { size, align: "center", color: [1, 1, 1, Math.min(1, avisoT)] });
+    const entra = A.ease.outBack(Math.min(1, (3 - avisoT) / 0.4));
+    const size = 16 * s, w = anchoTexto(avisoTexto, size) + 48 * s;
+    const y = H - altoTec - 90 * s + (1 - entra) * 80 * s;
+    const a = Math.min(1, avisoT);
+    rrect((W - w) / 2, y, w, 42 * s, 21 * s, [avisoColor[0] * 0.45, avisoColor[1] * 0.45, avisoColor[2] * 0.45, 0.95 * a]);
+    ui.circle((W - w) / 2 + 20 * s, y + 21 * s, 6 * s * (1 + 0.3 * Math.sin(nioro.time * 8)), conAlfa(avisoColor, a));
+    ui.text(avisoTexto, W / 2 + 8 * s, y + 13 * s, { size, align: "center", color: [1, 1, 1, a] });
   }
+  dibujarTransicion();
 });
 
 // ---------------------------------------------------------------- Pantalla: proyectos
 function pantallaProyectos(barra) {
   ui.rect(0, 0, W, barra * 1.6, COL.panel);
-  ui.text("NIORO MOTOR GRAP", 24 * s, 22 * s, { size: 30 * s, color: COL.acento, shadow: true });
+  ui.rect(0, barra * 1.6 - 3 * s, W * A.ease.outCubic(A.progress(0, 1.2)), 3 * s, conAlfa(COL.acento, 0.6 + 0.4 * A.pulse(0.5)));
+  tituloOndulado("NIORO MOTOR GRAP", 24 * s, 22 * s, 30 * s, COL.acento);
   ui.text("Motor gráfico nativo  •  v" + VERSION + "  •  " + nioro.platform, 24 * s, 64 * s, { size: 13 * s, color: COL.tenue });
   if (boton("+ Nuevo proyecto", W - 260 * s, 22 * s, 236 * s, 50 * s, { fondo: COL.acento, color: [0.1, 0.05, 0] })) {
-    campos.nombre = ""; pantalla = "nuevo"; foco = "nombre";
+    campos.nombre = ""; irA("nuevo"); foco = "nombre";
   }
   const lista = listarProyectos();
   const top = barra * 1.6 + 20 * s;
   ui.text("Mis proyectos", 24 * s, top, { size: 18 * s, color: COL.texto });
   if (!lista.length) {
+    const flecha = Math.abs(Math.sin(nioro.time * 3)) * 12 * s;
+    ui.text("↑", W - 150 * s, 90 * s + flecha, { size: 28 * s, color: COL.acento });
     ui.text("Aún no tienes proyectos. Pulsa \"+ Nuevo proyecto\" para crear tu primer juego.", 24 * s, top + 50 * s,
             { size: ajustar("Aún no tienes proyectos. Pulsa \"+ Nuevo proyecto\" para crear tu primer juego.", 16 * s, W - 48 * s), color: COL.tenue });
   }
   const fh = 64 * s;
   lista.forEach((nombre, i) => {
-    const y = top + 36 * s + i * (fh + 10 * s);
+    const e = entrada(i);
+    const encima = !ANDROID && dentro(input.pointer, 24 * s, top + 36 * s + i * (fh + 10 * s), W - 48 * s, fh);
+    const sube = A.spring("tarjeta" + nombre, encima ? -4 * s : 0, { stiffness: 300, damping: 15 });
+    const y = top + 36 * s + i * (fh + 10 * s) + e.dy + sube;
     if (y > H - 80 * s) return;
     const dir = raiz() + "/" + nombre;
-    ui.rect(24 * s, y, W - 48 * s, fh, COL.panel);
-    ui.rect(24 * s, y, 6 * s, fh, COL.acento);
+    rrect(24 * s + e.dx, y, W - 48 * s, fh, 10 * s, conAlfa(encima ? COL.panel2 : COL.panel, e.a));
+    rrect(24 * s + e.dx, y, 8 * s, fh, 4 * s, conAlfa(COL.acento, e.a));
     const bw = Math.min(130 * s, (W - 48 * s) * 0.18);
     ui.text(nombre, 46 * s, y + fh * 0.32, { size: ajustar(nombre, 20 * s, W - 48 * s - bw * 3 - 60 * s), color: COL.texto });
     if (boton("Abrir", W - 24 * s - bw * 3 - 20 * s, y + 10 * s, bw, fh - 20 * s, { fondo: COL.azul })) abrirProyecto(dir);
@@ -691,7 +723,7 @@ function pantallaProyectos(barra) {
 let plantillaSel = 0;
 function pantallaNuevo(barra, altoTec) {
   ui.rect(0, 0, W, barra, COL.panel);
-  if (boton("← Volver", 12 * s, 8 * s, 130 * s, barra - 16 * s)) { pantalla = proyecto ? "editor" : "proyectos"; foco = null; }
+  if (boton("← Volver", 12 * s, 8 * s, 130 * s, barra - 16 * s)) { irA(proyecto ? "editor" : "proyectos"); foco = null; }
   ui.text("Nuevo proyecto", W / 2, barra / 2 - 10 * s, { size: 20 * s, align: "center" });
   const y0 = barra + 20 * s;
   ui.text("Nombre", 24 * s, y0, { size: 14 * s, color: COL.tenue });
@@ -700,14 +732,15 @@ function pantallaNuevo(barra, altoTec) {
   const cols = W > H ? 3 : 2, gap = 12 * s;
   const cw = (W - 48 * s - gap * (cols - 1)) / cols, chh = 78 * s;
   PLANTILLAS.forEach((p, i) => {
-    const x = 24 * s + (i % cols) * (cw + gap), y = y0 + 122 * s + Math.floor(i / cols) * (chh + gap);
+    const e = entrada(i);
+    const x = 24 * s + (i % cols) * (cw + gap) + e.dx, y = y0 + 122 * s + Math.floor(i / cols) * (chh + gap) + e.dy;
     if (y + chh > H - altoTec - 70 * s) return;
     const sel = i === plantillaSel;
     if (ui.button("", x, y, cw, chh, { background: sel ? [p.color[0] * 0.45, p.color[1] * 0.45, p.color[2] * 0.45, 1] : [...COL.panel, 1] })) plantillaSel = i;
     ui.rect(x, y, 6 * s, chh, p.color);
     ui.text(p.nombre, x + 18 * s, y + 16 * s, { size: ajustar(p.nombre, 18 * s, cw - 30 * s), color: COL.texto });
     ui.text(p.texto, x + 18 * s, y + 46 * s, { size: ajustar(p.texto, 13 * s, cw - 30 * s), color: COL.tenue });
-    if (sel) ui.text("✓", x + cw - 26 * s, y + 12 * s, { size: 18 * s, color: COL.acento });
+    if (sel) ui.text("✓", x + cw - 26 * s, y + 12 * s + Math.sin(nioro.time * 5) * 2 * s, { size: 18 * s * (1 + 0.1 * A.pulse(1.5)), color: COL.acento });
   });
   if (boton("Crear proyecto", W - 264 * s, H - altoTec - 66 * s, 240 * s, 50 * s, { fondo: COL.acento, color: [0.1, 0.05, 0] })) {
     crearProyecto(campos.nombre || PLANTILLAS[plantillaSel].nombre, PLANTILLAS[plantillaSel]);
@@ -716,7 +749,7 @@ function pantallaNuevo(barra, altoTec) {
 
 // ---------------------------------------------------------------- Pantalla: editor
 function pantallaEditor(barra, altoTec) {
-  if (!doc) { pantalla = "proyectos"; return; }
+  if (!doc) { irA("proyectos"); return; }
   const estrecho = W < 900 * s;
   ui.rect(0, 0, W, barra, COL.panel);
   let x = 8 * s;
@@ -724,12 +757,12 @@ function pantallaEditor(barra, altoTec) {
   const total = (48 + 110 + (estrecho ? 92 : 150) + 112 + 78 + 100 + 36) * s;
   const k = Math.min(1, (W - 16 * s) / total);  // encoge los botones si no caben
   const btn = (t, w, o) => { const r = boton(t, x, by, w * s * k, bh, o); x += (w + 6) * s * k; return r; };
-  if (btn("☰", 48)) { guardar(); guardarEstado(); pantalla = "proyectos"; foco = null; }
+  if (btn("☰", 48)) { guardar(); guardarEstado(); irA("proyectos"); foco = null; }
   if (btn("▶ Jugar", 110, { fondo: [0.2, 0.6, 0.32] })) jugar();
   if (btn(estrecho ? "Guardar" : "Guardar (Ctrl+S)", estrecho ? 92 : 150)) { guardar(); aviso("Guardado"); }
-  if (btn("Biblioteca", 112)) { pantalla = "biblioteca"; foco = null; }
-  if (btn("Ayuda", 78)) { pantalla = "ayuda"; foco = null; }
-  if (btn("Exportar", 100)) { guardar(); exportResultado = ""; pantalla = "exportar"; foco = null; }
+  if (btn("Biblioteca", 112)) { irA("biblioteca"); foco = null; }
+  if (btn("Ayuda", 78)) { irA("ayuda"); foco = null; }
+  if (btn("Exportar", 100)) { guardar(); exportResultado = ""; irA("exportar"); foco = null; }
   const titulo = proyecto.nombre + (doc.sucio ? " •" : "");
   if (W - x > 120 * s) ui.text(titulo, W - 16 * s, barra / 2 - 8 * s, { size: ajustar(titulo, 16 * s, W - x - 30 * s), align: "right", color: COL.tenue });
 
@@ -742,7 +775,10 @@ function pantallaEditor(barra, altoTec) {
     const activo = a === doc.archivo;
     if (ui.button("", tx, ty + 4 * s, w, th - 4 * s, { background: activo ? [...COL.panel, 1] : [0, 0, 0, 0] })) { abrirArchivo(a); foco = "codigo"; }
     ui.text(a, tx + 14 * s, ty + 4 * s + (th - 4 * s - 13 * s) / 2, { size: 13 * s, color: activo ? COL.texto : COL.tenue });
-    if (activo) ui.rect(tx, ty + th - 2 * s, w, 2 * s, COL.acento);
+    if (activo) {
+      const ux = A.spring("pestanaX", tx, { stiffness: 300, damping: 24 }), uw = A.spring("pestanaW", w, { stiffness: 300, damping: 24 });
+      ui.rect(ux, ty + th - 3 * s, uw, 3 * s, COL.acento);
+    }
     tx += w + 4 * s;
   }
   if (boton("+", tx, ty + 6 * s, 32 * s, th - 10 * s)) nuevoArchivo();
@@ -766,16 +802,71 @@ function pantallaEditor(barra, altoTec) {
 }
 
 // ---------------------------------------------------------------- Pantalla: biblioteca
+const PESTANAS = [
+  ["materiales", "Materiales"], ["objetos", "Objetos"], ["animaciones", "Animaciones"], ["texturas", "Texturas"],
+  ["fisicas", "Físicas"], ["efectos", "Efectos"], ["sonidos", "Sonidos"],
+];
+const CATALOGO = {
+  objetos: { cat: () => biblioteca.objetos, inicial: "Normal Clásico Natural", codigo: (n) => 'const objeto = biblioteca.crear("' + n + '", { position: [0, 0, 0] });' },
+  animaciones: { cat: () => biblioteca.animaciones, inicial: "Normal Media Seno", codigo: (n) => 'biblioteca.animar(objeto, "' + n + '");' },
+  texturas: { cat: () => biblioteca.texturas, inicial: "Normal Uno", codigo: (n) => 'objeto.setImage(biblioteca.textura("' + n + '"));' },
+  fisicas: { cat: () => biblioteca.fisicas, inicial: "Normal Rebote original Tierra", codigo: (n) => 'biblioteca.aplicarFisica(objeto, "' + n + '");' },
+  efectos: { cat: () => biblioteca.efectos, inicial: "Normal", codigo: (n) => 'biblioteca.efecto("' + n + '", [0, 1, 0]);' },
+};
+let vistaExtra = null, vistaClave = "", vistaT = 0;
+function limpiarVista() {
+  if (vistaExtra) { (Array.isArray(vistaExtra) ? vistaExtra : [vistaExtra]).forEach((o) => o && o.destroy && o.destroy()); vistaExtra = null; }
+  if (vistaEmisor) { vistaEmisor.remove(); vistaEmisor = null; }
+  vistaClave = "";
+}
+let vistaEmisor = null;
+function prepararVista(tab, nombre) {
+  const clave = tab + ":" + nombre;
+  const px = vista.position.x, py = vista.position.y;
+  if (clave !== vistaClave) {
+    limpiarVista();
+    vistaClave = clave; vistaT = nioro.time;
+    vista.setMaterial("Plástico/Azul/Claro/Satinado"); vista.setImage(""); vista.setScale(2.2); vista.setColor(1, 1, 1); vista.alpha = 1;
+    if (tab === "objetos") {
+      vistaExtra = biblioteca.crear(nombre, { position: [px, py - 0.85, 0] });
+      const k = 2.2 / Math.max(1.5, ...vistaExtra.partes.map((q) => q.y + q.sy / 2));
+      vistaExtra.setScale(k); vistaExtra.y = py - 0.85; vistaExtra.aplicar();
+      biblioteca.animar(vistaExtra, "Aparecer/Normal");
+    } else if (tab === "animaciones") {
+      vistaExtra = biblioteca.crear("Personaje/Ardilla/Natural/Normal", { position: [px, py - 0.85, 0], scale: 1.4 });
+      biblioteca.animar(vistaExtra, nombre);
+    } else if (tab === "texturas") {
+      vistaExtra = scene.create("cube", { position: [px, py + 0.2, 0], scale: 1.7, material: "Plástico/Blanco/Muy Claro" });
+      vistaExtra.setImage(biblioteca.textura(nombre));
+      biblioteca.animar(vistaExtra, "Girar/Lenta/Suave");
+    } else if (tab === "fisicas") {
+      vistaExtra = [scene.create("cube", { position: [px, py - 0.95, 0], scale: [3.4, 0.2, 3.4], visible: false, body: { static: true } })];
+    } else if (tab === "efectos") {
+      vistaEmisor = biblioteca.efecto(nombre, [px, py, 0.5]);
+    }
+  }
+  if (tab === "fisicas" && Array.isArray(vistaExtra) && (vistaExtra.length < 2 || nioro.time - vistaT > 3)) {
+    if (vistaExtra[1]) vistaExtra.pop().destroy();
+    vistaT = nioro.time;
+    const bola = scene.create("sphere", { position: [px, py + 1.8, 0], scale: 0.7, material: "Plástico/Rojo/Pulido" });
+    biblioteca.aplicarFisica(bola, nombre);
+    vistaExtra.push(bola);
+  }
+  if (tab === "efectos" && !vistaEmisor && nioro.time - vistaT > 1.4) { vistaT = nioro.time; biblioteca.efecto(nombre, [px, py, 0.5]); }
+  vista.visible = false;
+  vistaSuelo.visible = true;
+}
+
 function pantallaBiblioteca(barra, altoTec) {
   ui.rect(0, 0, W, barra, COL.panel);
-  if (boton("← Código", 8 * s, 7 * s, 120 * s, barra - 14 * s)) { pantalla = "editor"; foco = "codigo"; }
-  let x = 140 * s;
-  for (const [id, nombre] of [["materiales", "Materiales"], ["sonidos", "Sonidos"], ["formas", "Formas"], ["particulas", "Partículas"]]) {
-    const w = Math.min(130 * s, (W - 150 * s) / 4 - 6 * s);
-    if (boton(nombre, x, 7 * s, w, barra - 14 * s, { fondo: bibTab === id ? COL.acento : COL.panel2, color: bibTab === id ? [0.1, 0.05, 0] : COL.texto })) {
-      bibTab = id; bibSel = 0; bibScroll = 0; foco = null;
+  if (boton("← Código", 8 * s, 7 * s, 120 * s, barra - 14 * s)) { irA(proyecto ? "editor" : "proyectos"); foco = proyecto ? "codigo" : null; limpiarVista(); }
+  let x = 136 * s;
+  const tw = (W - 144 * s) / PESTANAS.length - 4 * s;
+  for (const [id, nombre] of PESTANAS) {
+    if (boton(nombre, x, 7 * s, tw, barra - 14 * s, { fondo: bibTab === id ? COL.acento : COL.panel2, color: bibTab === id ? [0.1, 0.05, 0] : COL.texto, size: Math.min(15 * s, tw / 7), id: "tab" + id })) {
+      if (bibTab !== id) { bibTab = id; bibSel = 0; bibScroll = 0; bibTabT = nioro.time; bibBusqueda = null; campos.buscar = ""; limpiarVista(); }
     }
-    x += w + 6 * s;
+    x += tw + 4 * s;
   }
   const horizontal = W > H;
   const lx = 16 * s, ly = barra + 14 * s;
@@ -784,75 +875,71 @@ function pantallaBiblioteca(barra, altoTec) {
   const listaY = horizontal ? ly : H * 0.47;
   const fh = 40 * s;
 
-  const lista = (items, alElegir, textoBoton, alInsertar) => {
-    const y0 = listaY + (bibTab === "materiales" ? 60 * s : 0);
+  const lista = (items, alElegir, textoBoton, alInsertar, conBuscador) => {
+    const y0 = listaY + (conBuscador ? 60 * s : 0);
     const visibles = Math.max(1, Math.floor((lyFin - y0 - 60 * s) / (fh + 4 * s)));
-    if (input.wheel) bibScroll = Math.max(0, Math.min(items.length - visibles, bibScroll - Math.sign(input.wheel) * 3));
+    if (input.wheel && dentro(input.pointer, lx, y0, lw, lyFin - y0)) bibScroll = Math.max(0, Math.min(items.length - visibles, bibScroll - Math.sign(input.wheel) * 3));
     if (ANDROID && input.pointer.down && dentro(input.pointer, lx, y0, lw, lyFin - y0)) bibScroll = Math.max(0, Math.min(items.length - visibles, bibScroll - input.drag.y / (fh + 4 * s)));
     const ini = Math.floor(bibScroll);
     for (let i = 0; i < visibles && ini + i < items.length; ++i) {
-      const k = ini + i, y = y0 + i * (fh + 4 * s);
+      const e = entrada(i, Math.max(pantallaT, bibTabT));
+      const k = ini + i, y = y0 + i * (fh + 4 * s) + e.dy;
       const sel = k === bibSel;
-      if (ui.button("", lx, y, lw, fh, { background: sel ? [0.3, 0.2, 0.1, 1] : [...COL.panel, 1] })) { bibSel = k; alElegir(items[k], k); }
-      ui.text(items[k], lx + 12 * s, y + (fh - 14 * s) / 2, { size: ajustar(items[k], 14 * s, lw - 24 * s), color: sel ? COL.acento : COL.texto });
+      if (ui.button("", lx, y, lw, fh, { background: [0, 0, 0, 0] })) { bibSel = k; alElegir(items[k], k); audio.play("click", { volume: 0.2 }); }
+      rrect(lx + e.dx, y, lw, fh, 6 * s, conAlfa(sel ? [0.3, 0.2, 0.1] : COL.panel, e.a));
+      if (sel) rrect(lx + e.dx, y, 5 * s, fh, 2 * s, COL.acento);
+      ui.text(items[k], lx + 14 * s + e.dx + (sel ? 4 * s : 0), y + (fh - 14 * s) / 2, { size: ajustar(items[k], 14 * s, lw - 28 * s), color: conAlfa(sel ? COL.acento : COL.texto, e.a) });
     }
-    ui.text(items.length ? (bibSel + 1) + " / " + items.length : "Sin resultados", lx, lyFin - 44 * s, { size: 12 * s, color: COL.tenue });
-    if (items.length && boton(textoBoton, lx + lw - 260 * s, lyFin - 52 * s, 260 * s, 44 * s, { fondo: COL.acento, color: [0.1, 0.05, 0] })) alInsertar(items[bibSel]);
+    ui.text(items.length ? (bibSel + 1) + " / " + items.length + (items.length >= 400 ? "+" : "") : "Sin resultados", lx, lyFin - 44 * s, { size: 12 * s, color: COL.tenue });
+    if (items.length && boton(textoBoton, lx + lw - 260 * s, lyFin - 52 * s, 260 * s, 44 * s, { fondo: COL.acento, color: [0.1, 0.05, 0], id: "insertarBib" })) alInsertar(items[bibSel]);
+  };
+
+  const info = (lineas) => {
+    if (!horizontal) return;
+    lineas.forEach((l, i) => ui.text(l, W * 0.53, H - altoTec - 150 * s + i * 22 * s, { size: ajustar(l, 13 * s, W * 0.45), color: i ? COL.tenue : COL.texto }));
   };
 
   if (bibTab === "materiales") {
     campo("buscar", lx, listaY, lw, 48 * s, "Buscar: madera, oro, mármol pulido, neón...");
     if (bibBusqueda !== campos.buscar) {
       bibBusqueda = campos.buscar;
-      bibResultados = materials.search(campos.buscar.trim() || "Normal Nuevo Natural Medio", 500).map((id) => materials.name(id));
+      bibResultados = materials.search(campos.buscar.trim() || "Normal Nuevo Natural Medio", 400).map((id) => materials.name(id));
       bibSel = 0; bibScroll = 0;
     }
     const sel = bibResultados[bibSel];
     if (sel) vista.setMaterial(sel);
-    vista.setImage("");
-    lista(bibResultados, () => {}, "Insertar en el código", (n) => insertarEnCodigo('"' + n + '"'));
-    ui.text("64.000 materiales  •  toca uno para verlo", horizontal ? W * 0.75 : W / 2, horizontal ? H - altoTec - 60 * s : barra + 20 * s,
-            { size: 14 * s, align: "center", color: COL.tenue });
+    vista.setImage(""); vista.setScale(2.2);
+    lista(bibResultados, () => {}, "Insertar en el código", (n) => insertarEnCodigo('"' + n + '"'), true);
+    info(["64.000 materiales PBR", "Toca uno para verlo en 3D."]);
+  } else if (CATALOGO[bibTab]) {
+    const C = CATALOGO[bibTab], cat = C.cat();
+    campo("buscar", lx, listaY, lw, 48 * s, "Buscar entre " + cat.count + " " + bibTab + "...");
+    if (bibBusqueda !== campos.buscar) {
+      bibBusqueda = campos.buscar;
+      bibResultados = cat.lista(campos.buscar.trim() || C.inicial, 400).map((id) => cat.nombre(id));
+      bibSel = 0; bibScroll = 0;
+    }
+    const sel = bibResultados[bibSel];
+    if (sel) prepararVista(bibTab, sel);
+    lista(bibResultados, () => {}, "Insertar en el código", (n) => insertarEnCodigo(C.codigo(n)), true);
+    const textos = {
+      objetos: ["Objetos listos: árboles, casas, robots, cofres...", "31 familias × 8 formas × 12 temas × 5 tamaños × 4 estilos"],
+      animaciones: ["Animaciones para cualquier objeto o entidad", "48 movimientos × 8 velocidades × 6 intensidades × 5 curvas"],
+      texturas: ["Texturas generadas por el motor (64×64)", "24 patrones × 16 paletas × 5 escalas × 4 variantes"],
+      fisicas: ["Comportamientos físicos listos (la pelota cae cada 3 s)", "24 tipos × 8 masas × 6 rebotes × 6 gravedades × 4 fricciones"],
+      efectos: ["Efectos de partículas", "30 tipos × 12 colores × 5 tamaños × 4 cantidades"],
+    };
+    info(textos[bibTab]);
   } else if (bibTab === "sonidos") {
     lista(audio.presets, (n) => audio.play(n), "Insertar en el código", (n) => insertarEnCodigo('audio.play("' + n + '");'));
-    if (horizontal) {
-      ui.text("Toca un sonido para escucharlo.", W * 0.55, ly + 20 * s, { size: 16 * s, color: COL.texto });
-      ui.text("Todos se generan con el sintetizador del motor:", W * 0.55, ly + 52 * s, { size: 13 * s, color: COL.tenue });
-      ui.text("no ocupan espacio y puedes crear los tuyos con", W * 0.55, ly + 74 * s, { size: 13 * s, color: COL.tenue });
-      ui.text("audio.play({ wave, freq, freqEnd, sustain })", W * 0.55, ly + 96 * s, { size: 13 * s, color: SINTAXIS.api });
-    }
-  } else if (bibTab === "formas") {
-    vista.setMaterial("Plástico/Azul/Claro/Satinado");
-    lista(FORMAS, () => {}, "Insertar en el código",
-          (n) => insertarEnCodigo('scene.create("' + n + '", { position: [0, 1, 0], material: "Plástico/Rojo" });'));
-    previsualizarForma(FORMAS[bibSel]);
-  } else if (bibTab === "particulas") {
-    const nombres = Object.keys(PARTICULAS);
-    lista(nombres, (n) => {
-      if (n === "Estela") { aviso("La estela sigue a una entidad: pruébala en tu juego"); return; }
-      try { const jugador = { id: -1 }; new Function("jugador", PARTICULAS[n].replace("[0, 1, 0]", "[2, 0, 0]").replace("[0, 0, 0]", "[2, -1, 0]"))(jugador); } catch (e) {}
-      audio.play("pop");
-    }, "Insertar en el código", (n) => insertarEnCodigo(PARTICULAS[n]));
+    info(["Toca un sonido para escucharlo.", "Se generan con el sintetizador del motor; crea los tuyos con", "audio.play({ wave, freq, freqEnd, sustain })"]);
   }
-}
-let formaActual = "sphere", formaEntidad = null;
-function previsualizarForma(nombre) {
-  if (formaActual === nombre && formaEntidad) {
-    formaEntidad.setPosition(vista.position.x, vista.position.y, 0);
-    formaEntidad.rotation.y = nioro.time * 0.6; formaEntidad.rotation.x = 0.4;
-    vista.visible = false;
-    return;
-  }
-  if (formaEntidad) formaEntidad.destroy();
-  formaActual = nombre;
-  formaEntidad = scene.create(nombre, { scale: 1.8, material: "Plástico/Azul/Claro/Satinado", angle: 270 });
 }
 
 // ---------------------------------------------------------------- Pantalla: ayuda
 function pantallaAyuda(barra) {
-  if (formaEntidad) { formaEntidad.destroy(); formaEntidad = null; }
   ui.rect(0, 0, W, barra, COL.panel);
-  if (boton("← Código", 8 * s, 7 * s, 120 * s, barra - 14 * s)) { pantalla = proyecto ? "editor" : "proyectos"; }
+  if (boton("← Código", 8 * s, 7 * s, 120 * s, barra - 14 * s)) { irA(proyecto ? "editor" : "proyectos"); }
   ui.text("Ayuda: API de JavaScript", W / 2, barra / 2 - 9 * s, { size: 18 * s, align: "center" });
   const size = 13 * s, cw = size * 6 / 7, lh = size * 12 / 7 + 4 * s;
   const cols = Math.floor((W - 48 * s) / cw);
@@ -876,9 +963,8 @@ function pantallaAyuda(barra) {
 
 // ---------------------------------------------------------------- Pantalla: exportar
 function pantallaExportar(barra) {
-  if (formaEntidad) { formaEntidad.destroy(); formaEntidad = null; }
   ui.rect(0, 0, W, barra, COL.panel);
-  if (boton("← Código", 8 * s, 7 * s, 120 * s, barra - 14 * s)) pantalla = "editor";
+  if (boton("← Código", 8 * s, 7 * s, 120 * s, barra - 14 * s)) irA("editor");
   ui.text("Exportar \"" + proyecto.nombre + "\"", W / 2, barra / 2 - 9 * s, { size: 18 * s, align: "center" });
   const x = 32 * s, w = W - 64 * s;
   let y = barra + 30 * s;
@@ -909,14 +995,48 @@ function pantallaExportar(barra) {
     }
   }
   y += 10 * s;
-  ui.rect(x, y, w, 1 * s, COL.borde);
+  ui.rect(x, y, w * A.ease.outCubic(A.progress(pantallaT, 0.6, 0.2)), 1 * s, COL.borde);
   y += 24 * s;
   ui.text("Android (APK)", x, y, { size: 20 * s, color: COL.texto });
-  y += 34 * s;
-  const lineas = [
-    "El botón \"Compilar APK\" dentro de la app es el siguiente paso del motor.",
-    "Mientras tanto: sube el proyecto a GitHub y en Actions → Nioro Build → Run workflow",
-    "escribe su carpeta. GitHub crea el APK (y Windows, Mac y Linux) en unos minutos.",
-  ];
-  for (const l of lineas) { ui.text(l, x, y, { size: ajustar(l, 14 * s, w), color: COL.tenue }); y += 26 * s; }
+  y += 32 * s;
+  const idApp = idAndroid(proyecto.nombre);
+  ui.text("Nombre: " + proyecto.nombre + "    Identificador: " + idApp, x, y, { size: ajustar("Nombre: " + proyecto.nombre + "    Identificador: " + idApp, 13 * s, w), color: COL.tenue });
+  y += 30 * s;
+  if (apkEstado === "compilando") {
+    rrect(x, y, 300 * s, 54 * s, 10 * s, COL.panel2);
+    cargando(x + 34 * s, y + 27 * s, 14 * s, COL.verde);
+    ui.text("Compilando APK...", x + 64 * s, y + 18 * s, { size: 16 * s, color: COL.texto });
+    if (nioro.time - apkT > 0.15) {   // deja ver la animacion antes de trabajar
+      guardar();
+      apkResultado = system.buildApk(proyecto.dir, proyecto.nombre, idApp);
+      apkEstado = "";
+      if (apkResultado.startsWith("ERROR")) { audio.play("perder"); aviso("No se pudo compilar el APK", COL.rojo); }
+      else { audio.play("ganar"); aviso("¡APK listo!"); confeti(x + 150 * s, y + 27 * s); }
+    }
+  } else if (boton("Compilar APK", x, y, 300 * s, 54 * s, { fondo: COL.verde, color: [0.03, 0.15, 0.06], id: "compilarApk" })) {
+    apkEstado = "compilando"; apkT = nioro.time; apkResultado = "";
+  }
+  y += 70 * s;
+  if (apkResultado) {
+    const ok = !apkResultado.startsWith("ERROR");
+    ui.text(ok ? (ANDROID ? "Guardado en Descargas. Se abrirá el instalador:" : "APK listo:") : "Error:", x, y, { size: 14 * s, color: ok ? COL.verde : COL.rojo });
+    ui.text(apkResultado, x, y + 24 * s, { size: ajustar(apkResultado, 13 * s, w), color: COL.texto });
+    if (ok && !ANDROID && boton("Abrir carpeta", x, y + 52 * s, 200 * s, 44 * s, { id: "abrirApk" })) system.open(apkResultado.replace(/[\\/][^\\/]*$/, ""));
+    y += 110 * s;
+  } else {
+    const lineas = ANDROID
+      ? ["El APK se guarda en Descargas/Nioro y se abre el instalador.", "La primera vez Android te pedirá permiso para instalar apps de Nioro."]
+      : ["Crea un .apk listo para instalar en cualquier Android 7 o más nuevo.", "Pásalo al teléfono (cable, correo o nube) y ábrelo para instalarlo."];
+    for (const l of lineas) { ui.text(l, x, y, { size: ajustar(l, 13 * s, w), color: COL.tenue }); y += 24 * s; }
+  }
 }
+
+let apkEstado = "", apkT = 0, apkResultado = "";
+function idAndroid(nombre) {
+  let seg = Array.from(nombre.normalize ? nombre.normalize("NFD") : nombre).filter((c) => /[a-zA-Z0-9]/.test(c)).join("").toLowerCase();
+  if (!seg || /^[0-9]/.test(seg)) seg = "juego" + seg;
+  return "com.nioro." + seg;
+}
+
+// Asistente IA en globo flotante
+nioro.include("ia.js");

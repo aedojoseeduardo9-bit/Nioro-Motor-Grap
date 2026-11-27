@@ -39,7 +39,14 @@
 - [x] Biblioteca: materiales con vista previa 3D, sonidos, formas, partículas
 - [x] Ayuda de la API dentro de la app
 - [x] Exportar a Windows / Mac / Linux desde la app
-- [ ] Compilar APK desde la app (siguiente)
+- [x] Compilar APK desde la app (v0.6)
+
+## Fase 1.9 — IA, animaciones y gran biblioteca ✅ (v0.6)
+- [x] Compilador de APK propio: ZIP, manifiesto binario, SHA-256, RSA, firma v2
+- [x] Asistente Nioro IA (Claude Opus 5.5) en globo flotante animado
+- [x] Internet nativo (`net.request`)
+- [x] Animaciones en toda la app y biblioteca `anim`
+- [x] Biblioteca de 113.568 objetos, animaciones, texturas, físicas y efectos
 
 ## Fase 2 — Render avanzado
 - [ ] Sombras (shadow mapping) y varias luces (puntuales, focos)

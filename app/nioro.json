@@ -1,7 +1,7 @@
 {
   "name": "Nioro Motor Grap",
   "id": "com.nioro.motorgrap",
-  "version": "0.5",
+  "version": "0.6",
   "include": {
     "pelota-colores": "../examples/pelota-colores",
     "mascota": "../examples/mascota",
@@ -11,6 +11,10 @@
     "hola-cubo": "../examples/hola-cubo"
   },
   "files": {
-    "ayuda.md": "../docs/api-javascript.md"
+    "ayuda.md": "../docs/api-javascript.md",
+    "plantilla.apk": "../dist/plantilla.apk"
+  },
+  "android": {
+    "installPermission": true
   }
 }

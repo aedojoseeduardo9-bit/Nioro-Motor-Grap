@@ -14,6 +14,7 @@
 #include <unordered_map>
 
 #include "nioro/audio/Audio.h"
+#include "nioro/core/Http.h"
 #include "nioro/input/Input.h"
 #include "nioro/physics/Physics.h"
 #include "nioro/render/Particles.h"
@@ -35,6 +36,10 @@ struct PlatformHooks {
     // Exporta un proyecto para este sistema. Devuelve la ruta creada o "ERROR: motivo".
     std::function<std::string(const std::string& projectDir, const std::string& name)> exportProject;
     std::function<void(const std::string&)> openPath;  // abre una carpeta o archivo
+    // Peticiones HTTP (Android pone la suya; en PC se usa la del sistema).
+    std::function<HttpResponse(const HttpRequest&)> http;
+    // Compilar APK: guarda el APK y lo abre/instala si se puede. Devuelve ruta o "ERROR: ...".
+    std::function<std::string(const std::vector<uint8_t>& apk, const std::string& fileName)> saveApk;
 };
 
 class Engine {
@@ -95,6 +100,7 @@ public:
     void requestQuit() { quit_ = true; }
 
     PlatformHooks hooks;
+    HttpQueue& http() { if (hooks.http && !http_.transport) http_.transport = hooks.http; return http_; }
     std::string projectsDir;  // carpeta de proyectos del editor
 
     // Ultimo error de JavaScript de un juego (se conserva al volver al editor).
@@ -118,6 +124,7 @@ private:
     std::string gameDir_, rootDir_, pendingGame_, saveName_ = "juego.json";
     bool hasPending_ = false;
     std::string lastError_;
+    HttpQueue http_;
     double time_ = 0;
     bool started_ = false;
     bool quit_ = false;

@@ -147,7 +147,8 @@ def stage_game(game: Path, dest: Path) -> dict:
     for dest_name, rel in (meta.get("files") or {}).items():
         src = (game / rel).resolve()
         if not src.exists():
-            fail(f"files '{dest_name}': no existe {src}")
+            info(f"aviso: files '{dest_name}': no existe {src} (se omite)")
+            continue
         (dest / dest_name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dest / dest_name)
     for key, rel in (meta.get("include") or {}).items():
@@ -315,6 +316,10 @@ def cmd_apk(args: argparse.Namespace) -> int:
     gradle = [str(gradlew)] if gradlew.exists() else [shutil.which("gradle") or "gradle"]
     props = [f"-PnioroGame={staged}", f"-PnioroAppName={name}", f"-PnioroAppId={app_id}",
              f"-PnioroVersion={version}"]
+    if (meta.get("android") or {}).get("installPermission"):
+        props.append("-PnioroInstallPerm=true")
+    if getattr(args, "legacy_jni", False):
+        props.append("-PnioroLegacyJni=true")
     if args.keystore:
         props += [f"-PnioroKeystore={Path(args.keystore).resolve()}",
                   f"-PnioroKeystorePassword={os.environ.get('NIORO_KEYSTORE_PASSWORD', '')}",
@@ -339,6 +344,20 @@ def cmd_apk(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
+def cmd_plantilla(args: argparse.Namespace) -> int:
+    """Compila la plantilla de Android que usa el boton "Compilar APK" de la app."""
+    ns = argparse.Namespace(game=str(ROOT / "examples" / "hola-cubo"), name="NioroPlantilla", id="com.nioro.plantilla",
+                            version="1.0", release=True, keystore=None, key_alias="nioro", out=str(ROOT / "dist"),
+                            legacy_jni=True, platform=None)
+    if cmd_apk(ns) != 0:
+        return 1
+    produced = ROOT / "dist" / "nioroplantilla-android.apk"
+    dest = ROOT / "dist" / "plantilla.apk"
+    shutil.move(str(produced), str(dest))
+    info(f"Plantilla lista: {dest}")
+    return 0
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     checks = [
         ("cmake", shutil.which("cmake")),
@@ -400,6 +419,7 @@ def main() -> int:
     m.set_defaults(fn=cmd_materials)
 
     sub.add_parser("doctor", help="revisa las herramientas instaladas").set_defaults(fn=cmd_doctor)
+    sub.add_parser("plantilla", help="compila la plantilla de Android para 'Compilar APK'").set_defaults(fn=cmd_plantilla)
 
     args = p.parse_args()
     return args.fn(args)

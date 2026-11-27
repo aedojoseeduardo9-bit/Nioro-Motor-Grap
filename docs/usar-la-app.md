@@ -24,15 +24,23 @@ una plantilla:
   (botón **Teclado** para ocultarlo o mostrarlo).
 
 ## 3. Biblioteca
-- **Materiales**: busca entre los 64.000 (`oro`, `madera nogal`, `mármol pulido`...), mira la
-  vista previa 3D y pulsa **Insertar en el código**.
-- **Sonidos**: escucha los efectos y insértalos.
-- **Formas** y **Partículas**: vista previa y código listo para pegar.
+Pestañas **Materiales, Objetos, Animaciones, Texturas, Físicas, Efectos y Sonidos**: más de
+177.000 elementos con buscador, vista previa animada en 3D y botón **Insertar en el código**.
+Ver [biblioteca.md](biblioteca.md).
 
 ## 4. Ayuda
 La referencia completa de la API de JavaScript, dentro de la app.
 
 ## 5. Exportar
-- **Windows / Mac / Linux**: crea un `.zip` con tu juego listo para jugar en ese sistema
-  (carpeta `Documentos/Nioro Motor Grap/Exportados`).
-- **Android (APK)**: por ahora con GitHub Actions; el botón dentro de la app es el siguiente paso.
+- **Compilar APK**: crea el `.apk` de tu juego **dentro de la app**, sin Android Studio ni
+  internet. En PC queda en `Documentos/Nioro Motor Grap/Exportados`; en Android se guarda en
+  `Descargas/Nioro` y se abre el instalador (Android 10 o más nuevo).
+- **Windows / Mac / Linux**: crea un `.zip` con tu juego listo para jugar en ese sistema.
+
+## 6. Asistente Nioro IA (el globo flotante)
+Toca el globo naranja: se abre el chat con **Nioro IA**, que usa **Claude Opus 5.5** de Anthropic.
+- La primera vez pide tu **clave de API** de Anthropic (créala en console.anthropic.com →
+  API Keys). Se guarda solo en tu dispositivo. Las preguntas se cobran en tu cuenta de Anthropic.
+- Con **"Enviar mi código"** activado, la IA ve el archivo que estás editando.
+- En sus respuestas, los bloques de código tienen **Insertar en el código** y **Copiar**.
+- Puedes arrastrar el globo; al soltarlo se pega al borde más cercano.

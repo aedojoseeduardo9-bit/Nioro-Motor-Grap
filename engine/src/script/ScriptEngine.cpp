@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -10,6 +11,7 @@
 #include "quickjs.h"
 
 #include "nioro/Engine.h"
+#include "nioro/android/ApkBuilder.h"
 #include "nioro/core/FileSystem.h"
 #include "nioro/core/Log.h"
 
@@ -427,7 +429,95 @@ R"JS(  // ---------------------------------------------------------------- Image
   };
 
   g.__nioroStart = () => { for (const f of startCbs) f(); };
+  // ---------------------------------------------------------------- Animaciones
+  const PI2 = Math.PI * 2;
+  const ease = {
+    linear: (t) => t,
+    inQuad: (t) => t * t,
+    outQuad: (t) => 1 - (1 - t) * (1 - t),
+    inOutQuad: (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2),
+    outCubic: (t) => 1 - Math.pow(1 - t, 3),
+    inOutCubic: (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2),
+    outBack: (t) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); },
+    inBack: (t) => { const c1 = 1.70158; return (c1 + 1) * t * t * t - c1 * t * t; },
+    outElastic: (t) => (t === 0 || t === 1 ? t : Math.pow(2, -10 * t) * Math.sin((t * 10 - 0.75) * (PI2 / 3)) + 1),
+    outBounce: (t) => {
+      const n = 7.5625, d = 2.75;
+      if (t < 1 / d) return n * t * t;
+      if (t < 2 / d) return n * (t -= 1.5 / d) * t + 0.75;
+      if (t < 2.5 / d) return n * (t -= 2.25 / d) * t + 0.9375;
+      return n * (t -= 2.625 / d) * t + 0.984375;
+    },
+  };
+  let animDt = 1 / 60;
+  const springs = new Map(), tweens = [];
+  const anim = {
+    ease,
+    // Valor que sigue al objetivo con un resorte (rebota un poco). id = nombre unico.
+    spring(id, target, o) {
+      o = o || {};
+      let s = springs.get(id);
+      if (!s) { s = { x: o.from === undefined ? target : o.from, v: 0 }; springs.set(id, s); }
+      const k = o.stiffness || 220, c = o.damping || 18;
+      const steps = Math.max(1, Math.ceil(animDt / 0.008)), h = animDt / steps;
+      for (let i = 0; i < steps; ++i) { s.v += (-k * (s.x - target) - c * s.v) * h; s.x += s.v * h; }
+      return s.x;
+    },
+    // Valor que se acerca suavemente (sin rebote). speed = cuanto de rapido (1/s).
+    approach(id, target, speed, from) {
+      let s = springs.get(id);
+      if (!s) { s = { x: from === undefined ? target : from, v: 0 }; springs.set(id, s); }
+      s.x += (target - s.x) * Math.min(1, animDt * (speed || 10));
+      return s.x;
+    },
+    reset(id) { springs.delete(id); },
+    // Mueve propiedades de un objeto: anim.tween(obj, { x: 5, alpha: 0 }, 0.5, "outBack", alListo)
+    tween(obj, props, duration, easing, done) {
+      const from = {};
+      for (const k in props) from[k] = obj[k];
+      tweens.push({ obj, props, from, t: 0, d: Math.max(0.001, duration || 0.3), e: ease[easing] || ease.outCubic, done });
+    },
+    // Ondas utiles: 0..1
+    pulse(speed, phase) { return 0.5 + 0.5 * Math.sin((n.time() * (speed || 1) + (phase || 0)) * PI2); },
+    wave(speed, amplitude, phase) { return Math.sin((n.time() * (speed || 1) + (phase || 0)) * PI2) * (amplitude === undefined ? 1 : amplitude); },
+    // Progreso 0..1 de algo que empezo en "inicio" y dura "duracion" (con retraso opcional).
+    progress(inicio, duracion, retraso) { return Math.max(0, Math.min(1, (n.time() - inicio - (retraso || 0)) / duracion)); },
+    lerp(a, b, t) { return a + (b - a) * t; },
+    mixColor(a, b, t) { return a.map((v, i) => v + ((b[i] === undefined ? 1 : b[i]) - v) * t); },
+  };
+  g.anim = anim;
+
+  // ---------------------------------------------------------------- Internet
+  const pendientes = new Map();
+  const net = {
+    // net.request({ url, method, headers: {...}, body, timeout }) -> Promise<{ status, body, error }>
+    request(o) {
+      return new Promise((resolve) => {
+        const id = n.httpStart(o || {});
+        if (id < 0) resolve({ status: 0, body: "", error: "URL no valida" });
+        else pendientes.set(id, resolve);
+      });
+    },
+    get pending() { return pendientes.size; },
+  };
+  g.net = net;
+
   g.__nioroUpdate = (dt) => {
+    animDt = dt;
+    for (let i = tweens.length - 1; i >= 0; --i) {
+      const tw = tweens[i];
+      tw.t += dt;
+      const k = tw.e(Math.min(1, tw.t / tw.d));
+      for (const p in tw.props) tw.obj[p] = tw.from[p] + (tw.props[p] - tw.from[p]) * k;
+      if (tw.t >= tw.d) { tweens.splice(i, 1); if (tw.done) tw.done(); }
+    }
+    if (pendientes.size) {
+      for (const r of n.httpPoll()) {
+        const res = pendientes.get(r.id);
+        pendientes.delete(r.id);
+        if (res) res({ status: r.status, body: r.body, error: r.error });
+      }
+    }
     // Toques
     touchesNow = n.touches();
     touchesNew = touchesNow.filter((t) => !prevIds.has(t.id));
@@ -448,6 +538,7 @@ R"JS(  // ---------------------------------------------------------------- Image
       if (hb) for (const f of hb) f(registry.get(a) || null);
     }
     for (const f of updateCbs) f(dt);
+    if (g.biblioteca) g.biblioteca._paso(dt);
     for (const k in watchedKeys) watchedKeys[k] = n.key(k);
   };
 
@@ -468,6 +559,8 @@ R"JS(  // ---------------------------------------------------------------- Image
     get clipboard() { return n.clipGet(); },
     set clipboard(t) { n.clipSet(String(t)); },
     exportProject(dir, name) { return n.exportProject(String(dir), String(name)); },
+    // Compila un APK de Android del proyecto (sin Android Studio). Devuelve ruta o "ERROR: ...".
+    buildApk(dir, name, id) { return n.buildApk(String(dir), String(name), String(id || "")); },
     open(path) { return n.openPath(String(path)); },
     get lastError() { return n.lastError(); },
     clearError() { n.clearError(); },
@@ -475,6 +568,8 @@ R"JS(  // ---------------------------------------------------------------- Image
   Object.assign(g, { nioro, scene, materials, input, ui, storage, audio, particles, physics, images, files, system, Entity });
 })(globalThis);
 )JS";
+
+#include "Biblioteca.inc"
 
 Engine* engineOf(JSContext* ctx) { return static_cast<Engine*>(JS_GetContextOpaque(ctx)); }
 
@@ -1365,6 +1460,87 @@ NATIVE(n_wheel) {
     return JS_NewFloat64(ctx, engineOf(ctx)->input().wheel);
 }
 
+// --- Internet -----------------------------------------------------------------
+NATIVE(n_httpStart) {
+    JSValueConst o = ARG(0);
+    HttpRequest req;
+    req.url = propStr(ctx, o, "url", "");
+    req.method = propStr(ctx, o, "method", has(ctx, o, "body") ? "POST" : "GET");
+    req.body = propStr(ctx, o, "body", "");
+    req.timeoutSeconds = static_cast<int>(prop(ctx, o, "timeout", 120));
+    if (has(ctx, o, "headers")) {
+        JSValue h = JS_GetPropertyStr(ctx, o, "headers");
+        JSPropertyEnum* props = nullptr;
+        uint32_t count = 0;
+        if (JS_GetOwnPropertyNames(ctx, &props, &count, h, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) == 0) {
+            for (uint32_t i = 0; i < count; ++i) {
+                const char* key = JS_AtomToCString(ctx, props[i].atom);
+                JSValue v = JS_GetProperty(ctx, h, props[i].atom);
+                req.headers.emplace_back(key ? key : "", str(ctx, v));
+                JS_FreeValue(ctx, v);
+                if (key) JS_FreeCString(ctx, key);
+            }
+            JS_FreePropertyEnum(ctx, props, count);
+        }
+        JS_FreeValue(ctx, h);
+    }
+    if (req.url.rfind("https://", 0) != 0 && req.url.rfind("http://", 0) != 0) return JS_NewInt32(ctx, -1);
+    return JS_NewInt32(ctx, engineOf(ctx)->http().start(req));
+}
+
+NATIVE(n_httpPoll) {
+    (void)argc; (void)argv;
+    auto done = engineOf(ctx)->http().poll();
+    JSValue arr = JS_NewArray(ctx);
+    for (size_t i = 0; i < done.size(); ++i) {
+        JSValue o = JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx, o, "id", JS_NewInt32(ctx, done[i].id));
+        JS_SetPropertyStr(ctx, o, "status", JS_NewInt32(ctx, done[i].status));
+        JS_SetPropertyStr(ctx, o, "body", JS_NewStringLen(ctx, done[i].body.data(), done[i].body.size()));
+        JS_SetPropertyStr(ctx, o, "error", JS_NewString(ctx, done[i].error.c_str()));
+        JS_SetPropertyUint32(ctx, arr, static_cast<uint32_t>(i), o);
+    }
+    return arr;
+}
+
+// --- Compilar APK ---------------------------------------------------------------
+NATIVE(n_buildApk) {
+    Engine* en = engineOf(ctx);
+    std::string dir = str(ctx, ARG(0)), name = str(ctx, ARG(1)), id = argc > 2 ? str(ctx, ARG(2)) : "";
+    auto tpl = fs::readFile(fs::join(en->rootDir(), "plantilla.apk"));
+    if (!tpl) return JS_NewString(ctx, "ERROR: falta la plantilla de Android (plantilla.apk) en la app");
+    ApkOptions opt;
+    opt.appName = name.empty() ? "Mi juego" : name;
+    opt.appId = id.empty() ? makeAppId(opt.appName) : id;
+    std::error_code ec;
+    stdfs::path root = upath(dir);
+    for (auto it = stdfs::recursive_directory_iterator(root, ec); !ec && it != stdfs::recursive_directory_iterator(); it.increment(ec)) {
+        if (!it->is_regular_file(ec)) continue;
+        std::string rel = ustr(stdfs::relative(it->path(), root, ec));
+        std::replace(rel.begin(), rel.end(), '\\', '/');
+        if (rel.empty() || rel[0] == '.' || rel.find("/.") != std::string::npos) continue;
+        if (rel.size() > 4 && rel.compare(rel.size() - 4, 4, ".apk") == 0) continue;
+        std::ifstream in(it->path(), std::ios::binary);
+        opt.gameFiles.emplace_back(rel, std::vector<uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
+    }
+    bool hasMain = false;
+    for (const auto& f : opt.gameFiles) hasMain |= f.first == "main.js";
+    if (!hasMain) return JS_NewString(ctx, "ERROR: el proyecto no tiene main.js");
+    std::vector<uint8_t> apk;
+    std::string err;
+    if (!buildApk(std::vector<uint8_t>(tpl->begin(), tpl->end()), opt, apk, err)) return JS_NewString(ctx, ("ERROR: " + err).c_str());
+    std::string file;
+    for (char c : opt.appName) file += (std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_') ? c : '-';
+    file += ".apk";
+    if (en->hooks.saveApk) return JS_NewString(ctx, en->hooks.saveApk(apk, file).c_str());
+    stdfs::path out = upath(en->projectsDir).parent_path() / "Exportados";
+    stdfs::create_directories(out, ec);
+    std::ofstream o(out / upath(file), std::ios::binary);
+    o.write(reinterpret_cast<const char*>(apk.data()), static_cast<std::streamsize>(apk.size()));
+    if (!o) return JS_NewString(ctx, "ERROR: no se pudo guardar el APK");
+    return JS_NewString(ctx, ustr(out / upath(file)).c_str());
+}
+
 NATIVE(n_quit) {
     (void)argc; (void)argv;
     engineOf(ctx)->requestQuit();
@@ -1405,6 +1581,9 @@ const NativeFn kNatives[] = {
     {"time", n_time, 0},
     {"screen", n_screen, 1},
     {"quit", n_quit, 0},
+    {"httpStart", n_httpStart, 1},
+    {"buildApk", n_buildApk, 3},
+    {"httpPoll", n_httpPoll, 0},
     {"fsList", n_fsList, 1},
     {"fsRead", n_fsRead, 1},
     {"fsWrite", n_fsWrite, 2},
@@ -1487,7 +1666,11 @@ bool ScriptEngine::init(Engine& engine) {
     JS_SetPropertyStr(ctx_, global, "__n", natives);
     JS_FreeValue(ctx_, global);
 
-    return run(kPrelude, "<nioro-prelude>");
+    if (!run(kPrelude, "<nioro-prelude>")) return false;
+    // Biblioteca de objetos, animaciones, texturas, fisicas y efectos.
+    std::string biblioteca;
+    for (const char* const* p = kBibliotecaPartes; *p; ++p) biblioteca += *p;
+    return run(biblioteca, "<nioro-biblioteca>");
 }
 
 void ScriptEngine::shutdown() {
