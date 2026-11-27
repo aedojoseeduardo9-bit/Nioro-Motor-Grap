@@ -15,6 +15,7 @@ add_library(nioro_engine STATIC
   src/render/Texture.cpp
   src/render/Particles.cpp
   src/core/Inflate.cpp
+  src/core/Zip.cpp
   src/audio/Audio.cpp
   src/audio/AudioBackend.cpp
   src/physics/Physics.cpp

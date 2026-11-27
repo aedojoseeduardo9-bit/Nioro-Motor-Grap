@@ -32,8 +32,41 @@ void main() { fragColor = texture(uTexture, vUV) * vColor; }
 constexpr int kFloats = 8;
 }  // namespace
 
+namespace {
+constexpr int kCellW = PixelFont::kCols + 2, kCellH = PixelFont::kRows + 2, kAtlasCols = 32;
+}
+
+void Overlay::buildAtlas() {
+    const auto& glyphs = PixelFont::instance().glyphs();
+    int count = static_cast<int>(glyphs.size()) + 1;
+    int rows = (count + kAtlasCols - 1) / kAtlasCols;
+    atlasW_ = kAtlasCols * kCellW;
+    atlasH_ = rows * kCellH;
+    std::vector<uint8_t> px(size_t(atlasW_) * atlasH_ * 4, 0);
+    int i = 0;
+    for (const auto& kv : glyphs) {
+        int cx = (i % kAtlasCols) * kCellW + 1, cy = (i / kAtlasCols) * kCellH + 1;
+        for (int r = 0; r < PixelFont::kRows; ++r)
+            for (int c = 0; c < PixelFont::kCols; ++c)
+                if (kv.second.rows[r] & (1 << (PixelFont::kCols - 1 - c))) {
+                    uint8_t* p = &px[(size_t(cy + r) * atlasW_ + cx + c) * 4];
+                    p[0] = p[1] = p[2] = p[3] = 255;
+                }
+        atlasIndex_[kv.first] = i++;
+    }
+    glGenTextures(1, &atlas_);
+    glBindTexture(GL_TEXTURE_2D, atlas_);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, atlasW_, atlasH_, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+}
+
 bool Overlay::init(GLuint whiteTexture) {
     white_ = whiteTexture;
+    buildAtlas();
     if (!shader_.compile(kVs, kFs)) return false;
     glGenVertexArrays(1, &vao_);
     glGenBuffers(1, &vbo_);
@@ -99,14 +132,27 @@ void Overlay::text(const std::string& text, float x, float y, float size, const 
     else if (align == TextAlign::Right) x -= w;
     // y = parte de arriba de las mayusculas.
     float top = y - PixelFont::kCapTop * px;
-    useTexture(white_);
+    useTexture(atlas_);
+    // Un cuadro por letra, recortado del atlas.
     auto drawPass = [&](float ox, float oy, const Color& col) {
-        font.forEachPixel(text, [&](int cx, int cy) {
-            float x0 = x + ox + cx * px, y0 = top + oy + cy * px;
-            float x1 = x0 + px, y1 = y0 + px;
-            vertex(x0, y0, 0, 0, col); vertex(x1, y0, 0, 0, col); vertex(x1, y1, 0, 0, col);
-            vertex(x0, y0, 0, 0, col); vertex(x1, y1, 0, 0, col); vertex(x0, y1, 0, 0, col);
-        });
+        float gx = 0, gy = 0;
+        for (size_t i = 0; i < text.size();) {
+            uint32_t cp = PixelFont::decodeUtf8(text, i);
+            if (cp == '\n') { gx = 0; gy += (PixelFont::kRows + 1) * px; continue; }
+            if (cp != ' ') {
+                auto it = atlasIndex_.find(cp);
+                if (it == atlasIndex_.end()) it = atlasIndex_.find('?');
+                int idx = it->second;
+                float u0 = float((idx % kAtlasCols) * kCellW + 1) / atlasW_;
+                float v0 = float((idx / kAtlasCols) * kCellH + 1) / atlasH_;
+                float u1 = u0 + float(PixelFont::kCols) / atlasW_, v1 = v0 + float(PixelFont::kRows) / atlasH_;
+                float x0 = x + ox + gx, y0 = top + oy + gy;
+                float x1 = x0 + PixelFont::kCols * px, y1 = y0 + PixelFont::kRows * px;
+                vertex(x0, y0, u0, v0, col); vertex(x1, y0, u1, v0, col); vertex(x1, y1, u1, v1, col);
+                vertex(x0, y0, u0, v0, col); vertex(x1, y1, u1, v1, col); vertex(x0, y1, u0, v1, col);
+            }
+            gx += PixelFont::kAdvance * px;
+        }
     };
     if (shadow) drawPass(px * 0.6f, px * 0.6f, Color{0, 0, 0, c.a * 0.5f});
     drawPass(0, 0, c);

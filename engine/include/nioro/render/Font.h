@@ -31,6 +31,9 @@ public:
 
     static uint32_t decodeUtf8(const std::string& s, size_t& i);
 
+    // Todas las letras definidas (para crear el atlas de la GPU).
+    const std::unordered_map<uint32_t, Glyph>& glyphs() const { return glyphs_; }
+
 private:
     PixelFont();
     void compose(uint32_t cp, uint32_t base, const char* mark0, const char* mark1, bool upper);

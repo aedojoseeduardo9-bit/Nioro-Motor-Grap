@@ -32,6 +32,15 @@
 - [x] App "Nioro Juegos" con menú y cambio de juego (Esc / Atrás)
 - [x] Página de descargas automática en GitHub Releases
 
+## Fase 1.8 — La aplicación Nioro Motor Grap ✅ (v0.5)
+- [x] App instalable (Windows, Mac, Android, Linux) con proyectos y plantillas
+- [x] Editor de código: colores, selección, deshacer, portapapeles, teclado en pantalla
+- [x] Jugar desde el editor y volver; errores marcados en el código
+- [x] Biblioteca: materiales con vista previa 3D, sonidos, formas, partículas
+- [x] Ayuda de la API dentro de la app
+- [x] Exportar a Windows / Mac / Linux desde la app
+- [ ] Compilar APK desde la app (siguiente)
+
 ## Fase 2 — Render avanzado
 - [ ] Sombras (shadow mapping) y varias luces (puntuales, focos)
 - [ ] Carga de modelos glTF 2.0 y texturas PNG/JPG/KTX2

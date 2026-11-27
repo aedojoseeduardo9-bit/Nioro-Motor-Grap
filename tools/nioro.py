@@ -144,6 +144,12 @@ def stage_game(game: Path, dest: Path) -> dict:
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(game, dest, ignore=shutil.ignore_patterns(".*", "__pycache__", "build"))
+    for dest_name, rel in (meta.get("files") or {}).items():
+        src = (game / rel).resolve()
+        if not src.exists():
+            fail(f"files '{dest_name}': no existe {src}")
+        (dest / dest_name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dest / dest_name)
     for key, rel in (meta.get("include") or {}).items():
         src = (game / rel).resolve()
         if not (src / "main.js").exists():

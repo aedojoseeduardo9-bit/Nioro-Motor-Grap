@@ -19,10 +19,12 @@ Regla del dueño: **todo se crea desde cero** dentro del motor, imitando lo que 
 | 11 | Ejemplo estilo Pocket Pip | Pocket Pip | ✅ v0.3 (`examples/mascota`) |
 | 12 | Ejemplo estilo Star Nova | Star Nova | ✅ v0.3 (`examples/aventura-3d`) |
 | 18 | Instalar en Windows, Mac y Android | todos | ✅ v0.4 (Releases → nioro-ultima) |
+| 19 | Usar Nioro Motor Grap directamente (app con editor) | todos | ✅ v0.5 |
+| 20 | Botón "Compilar APK" dentro de la app | todos | ⏳ siguiente |
 | 13 | Modelos 3D con animaciones (personajes) | Star Nova | ⏳ siguiente |
 | 14 | Sombras | Star Nova | ⏳ |
 | 15 | Multijugador por Wi-Fi | Color Flow | ⏳ |
 | 16 | Editor de niveles | Color Flow | ⏳ |
-| 17 | Editor visual con botón "Compilar APK" | todos | ⏳ |
+| 17 | Editor visual de escenas (arrastrar objetos) | todos | ⏳ |
 
 Para pedir algo nuevo basta con decirlo en el chat: se añade aquí y se construye.

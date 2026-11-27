@@ -8,6 +8,8 @@
 #include <android_native_app_glue.h>
 
 #include <chrono>
+#include <cstdio>
+#include <sys/stat.h>
 #include <memory>
 #include <optional>
 #include <string>
@@ -98,6 +100,17 @@ void surfaceSize(App& a, int& w, int& h) {
 void installAssetReader(android_app* app) {
     AAssetManager* mgr = app->activity->assetManager;
     nioro::fs::setReader([mgr](const std::string& path) -> std::optional<std::string> {
+        // Rutas completas (proyectos del editor): del disco. Rutas relativas: del APK.
+        if (!path.empty() && path[0] == '/') {
+            FILE* f = std::fopen(path.c_str(), "rb");
+            if (!f) return std::nullopt;
+            std::string out;
+            char buf[65536];
+            size_t n;
+            while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) out.append(buf, n);
+            std::fclose(f);
+            return out;
+        }
         AAsset* asset = AAssetManager_open(mgr, path.c_str(), AASSET_MODE_BUFFER);
         if (!asset) return std::nullopt;
         const void* data = AAsset_getBuffer(asset);
@@ -121,7 +134,12 @@ void onAppCmd(android_app* app, int32_t cmd) {
                 int w, h;
                 surfaceSize(a, w, h);
                 a.engine = std::make_unique<nioro::Engine>();
-                if (app->activity->internalDataPath) a.engine->setSaveDir(app->activity->internalDataPath);
+                if (app->activity->internalDataPath) {
+                    std::string base = app->activity->internalDataPath;
+                    a.engine->setSaveDir(base);
+                    a.engine->projectsDir = base + "/proyectos";
+                    mkdir(a.engine->projectsDir.c_str(), 0700);
+                }
                 if (!a.engine->init(w, h) || !a.engine->loadGame("game")) {
                     NIORO_ERROR("No se pudo iniciar el juego");
                 }
@@ -159,6 +177,11 @@ const char* keyName(int32_t code) {
         case AKEYCODE_SPACE: case AKEYCODE_BUTTON_A: return "Space";
         case AKEYCODE_ENTER: case AKEYCODE_DPAD_CENTER: return "Enter";
         case AKEYCODE_ESCAPE: return "Escape";
+        case AKEYCODE_DEL: return "Backspace";
+        case AKEYCODE_FORWARD_DEL: return "Delete";
+        case AKEYCODE_TAB: return "Tab";
+        case AKEYCODE_MOVE_HOME: return "Home";
+        case AKEYCODE_MOVE_END: return "End";
         default: return nullptr;
     }
 }
@@ -200,7 +223,10 @@ int32_t onInput(android_app* app, AInputEvent* event) {
         }
         const char* name = keyName(code);
         if (!name) return 0;
-        if (AKeyEvent_getAction(event) == AKEY_EVENT_ACTION_DOWN) in.keysDown.insert(name);
+        if (AKeyEvent_getAction(event) == AKEY_EVENT_ACTION_DOWN) {
+            in.keysDown.insert(name);
+            in.keyEvents.push_back(name);
+        }
         else if (AKeyEvent_getAction(event) == AKEY_EVENT_ACTION_UP) in.keysDown.erase(name);
         return 1;
     }

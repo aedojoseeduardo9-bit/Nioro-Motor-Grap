@@ -44,9 +44,11 @@ imágenes, sonido, física, partículas ni texto.
 
 ## Descargar e instalar
 
-**Windows, Mac, Android y Linux**: la app *Nioro Juegos* (menú con todos los juegos) está en
+**Nioro Motor Grap** (el motor con su editor) para **Windows, Mac, Android y Linux**:
 [Releases → nioro-ultima](https://github.com/aedojoseeduardo9-bit/Nioro-Motor-Grap/releases/tag/nioro-ultima).
-Instrucciones en [docs/instalar.md](docs/instalar.md).
+Instrucciones en [docs/instalar.md](docs/instalar.md) y cómo se usa en [docs/usar-la-app.md](docs/usar-la-app.md).
+
+![Nioro Motor Grap](docs/editor.png)
 
 ## Empezar en 1 minuto (Linux)
 
@@ -107,6 +109,7 @@ de tu juego y descarga el APK en *Artifacts*.
 ## Estructura
 
 ```
+app/               la aplicación Nioro Motor Grap (editor, hecho con el propio motor)
 engine/            motor en C++ (núcleo, render, materiales, escena, JavaScript)
 runtime/desktop/   reproductor de PC (nioro-player)
 runtime/android/   proyecto Android (Gradle + CMake + NativeActivity)
@@ -120,6 +123,7 @@ tests/             pruebas
 ## Documentación
 
 - [Instalar en Windows, Mac y Android](docs/instalar.md)
+- [Usar la app (editor)](docs/usar-la-app.md)
 - [Arquitectura](docs/arquitectura.md)
 - [API de JavaScript](docs/api-javascript.md)
 - [Biblioteca de materiales](docs/materiales.md)

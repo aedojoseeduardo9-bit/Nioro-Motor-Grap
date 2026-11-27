@@ -24,6 +24,7 @@
 
 #include "nioro/Engine.h"
 #include "nioro/core/Log.h"
+#include "nioro/core/Zip.h"
 #include "nioro/render/GL.h"
 
 #if defined(_WIN32)
@@ -31,6 +32,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <shellapi.h>
 #elif defined(__APPLE__)
 #include <mach-o/dyld.h>
 #endif
@@ -46,21 +48,131 @@ struct App {
     int savedX = 100, savedY = 100, savedW = 1280, savedH = 720;
 };
 
-fsys::path executableDir() {
+fsys::path executablePath() {
 #if defined(_WIN32)
     wchar_t buf[MAX_PATH];
     DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH);
-    return fsys::path(std::wstring(buf, n)).parent_path();
+    return fsys::path(std::wstring(buf, n));
 #elif defined(__APPLE__)
     char buf[4096];
     uint32_t size = sizeof(buf);
-    if (_NSGetExecutablePath(buf, &size) == 0) return fsys::weakly_canonical(fsys::path(buf)).parent_path();
-    return fsys::current_path();
+    if (_NSGetExecutablePath(buf, &size) == 0) return fsys::weakly_canonical(fsys::path(buf));
+    return fsys::current_path() / "nioro-player";
 #else
     std::error_code ec;
     auto p = fsys::read_symlink("/proc/self/exe", ec);
-    return ec ? fsys::current_path() : p.parent_path();
+    return ec ? fsys::current_path() / "nioro-player" : p;
 #endif
+}
+
+fsys::path executableDir() { return executablePath().parent_path(); }
+
+fsys::path u8p(const std::string& s) { return fsys::path(reinterpret_cast<const char8_t*>(s.c_str())); }
+std::string u8s(const fsys::path& p) {
+    auto u = p.u8string();
+    return std::string(u.begin(), u.end());
+}
+
+// Carpeta "Documentos/Nioro Motor Grap" del usuario.
+fsys::path userFolder() {
+#if defined(_WIN32)
+    const char* home = std::getenv("USERPROFILE");
+#else
+    const char* home = std::getenv("HOME");
+#endif
+    fsys::path base = fsys::path(home ? home : ".");
+    std::error_code ec;
+    if (fsys::is_directory(base / "Documents", ec)) base /= "Documents";
+    else if (fsys::is_directory(base / "Documentos", ec)) base /= "Documentos";
+    return base / "Nioro Motor Grap";
+}
+
+std::string cleanName(std::string n) {
+    std::string out;
+    for (char c : n)
+        if (std::string("<>:\"/\\|?*").find(c) == std::string::npos && static_cast<unsigned char>(c) >= 32) out += c;
+    while (!out.empty() && (out.back() == ' ' || out.back() == '.')) out.pop_back();
+    return out.empty() ? "Mi juego" : out;
+}
+
+// Exporta un proyecto para este sistema: Windows/Linux .zip con el programa; Mac .app en .zip.
+std::string exportProject(const std::string& projectDir, const std::string& rawName) {
+    std::error_code ec;
+    fsys::path proj = u8p(projectDir);
+    if (!fsys::exists(proj / "main.js", ec)) return "ERROR: el proyecto no tiene main.js";
+    std::string name = cleanName(rawName);
+    fsys::path out = userFolder() / "Exportados";
+    fsys::create_directories(out, ec);
+#if defined(__APPLE__)
+    fsys::path app = executableDir().parent_path().parent_path();
+    if (app.extension() == ".app") {
+        fsys::path dst = out / (name + ".app");
+        fsys::remove_all(dst, ec);
+        fsys::copy(app, dst, fsys::copy_options::recursive | fsys::copy_options::copy_symlinks, ec);
+        if (ec) return "ERROR: no se pudo copiar la app (" + ec.message() + ")";
+        fsys::path game = dst / "Contents" / "Resources" / "game";
+        fsys::remove_all(game, ec);
+        fsys::copy(proj, game, fsys::copy_options::recursive, ec);
+        // Nombre visible de la app.
+        fsys::path plist = dst / "Contents" / "Info.plist";
+        std::ifstream pin(plist);
+        std::stringstream ps;
+        ps << pin.rdbuf();
+        pin.close();
+        std::string text = std::regex_replace(ps.str(), std::regex("(<key>CFBundle(Display)?Name</key><string>)[^<]*"),
+                                              "$1" + name);
+        std::ofstream(plist) << text;
+        std::string q = "\"" + u8s(dst) + "\"";
+        if (std::system(("codesign --force --deep --sign - " + q + " >/dev/null 2>&1").c_str()) != 0)
+            NIORO_WARN("No se pudo firmar la app exportada");
+        fsys::path zip = out / (name + "-mac.zip");
+        fsys::remove(zip, ec);
+        if (std::system(("ditto -c -k --keepParent " + q + " \"" + u8s(zip) + "\"").c_str()) != 0)
+            return u8s(dst);
+        return u8s(zip);
+    }
+#endif
+    nioro::ZipWriter zip;
+#if defined(_WIN32)
+    std::string exeName = name + ".exe", suffix = "-windows.zip";
+#elif defined(__APPLE__)
+    std::string exeName = name, suffix = "-mac.zip";
+#else
+    std::string exeName = name, suffix = "-linux.zip";
+#endif
+    std::ifstream in(executablePath(), std::ios::binary);
+    std::vector<uint8_t> exe((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (exe.empty()) return "ERROR: no se pudo leer el programa";
+    zip.addDirectory(name);
+    zip.add(name + "/" + exeName, exe, 0755);
+    if (!zip.addFolder(projectDir, name + "/game")) return "ERROR: no se pudo leer el proyecto";
+    fsys::path dest = out / (name + suffix);
+    if (!zip.save(u8s(dest))) return "ERROR: no se pudo guardar " + u8s(dest);
+    return u8s(dest);
+}
+
+void openPath(const std::string& path) {
+#if defined(_WIN32)
+    ShellExecuteW(nullptr, L"open", u8p(path).wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+#elif defined(__APPLE__)
+    std::string cmd = "open \"" + path + "\"";
+    if (std::system(cmd.c_str()) != 0) NIORO_WARN("No se pudo abrir " + path);
+#else
+    std::string cmd = "xdg-open \"" + path + "\" >/dev/null 2>&1 &";
+    if (std::system(cmd.c_str()) != 0) NIORO_WARN("No se pudo abrir " + path);
+#endif
+}
+
+void appendUtf8(std::string& s, unsigned int cp) {
+    if (cp < 0x80) s += static_cast<char>(cp);
+    else if (cp < 0x800) { s += static_cast<char>(0xC0 | (cp >> 6)); s += static_cast<char>(0x80 | (cp & 0x3F)); }
+    else if (cp < 0x10000) {
+        s += static_cast<char>(0xE0 | (cp >> 12)); s += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+        s += static_cast<char>(0x80 | (cp & 0x3F));
+    } else {
+        s += static_cast<char>(0xF0 | (cp >> 18)); s += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
+        s += static_cast<char>(0x80 | ((cp >> 6) & 0x3F)); s += static_cast<char>(0x80 | (cp & 0x3F));
+    }
 }
 
 // Carpeta de partidas guardadas.
@@ -110,6 +222,13 @@ const char* keyName(int key) {
         case GLFW_KEY_LEFT_CONTROL: case GLFW_KEY_RIGHT_CONTROL: return "Ctrl";
         case GLFW_KEY_TAB: return "Tab";
         case GLFW_KEY_BACKSPACE: return "Backspace";
+        case GLFW_KEY_DELETE: return "Delete";
+        case GLFW_KEY_HOME: return "Home";
+        case GLFW_KEY_END: return "End";
+        case GLFW_KEY_PAGE_UP: return "PageUp";
+        case GLFW_KEY_PAGE_DOWN: return "PageDown";
+        case GLFW_KEY_F5: return "F5";
+        case GLFW_KEY_LEFT_SUPER: case GLFW_KEY_RIGHT_SUPER: return "Ctrl";  // Cmd en Mac
         default: return nullptr;
     }
 }
@@ -135,9 +254,21 @@ void onKey(GLFWwindow* w, int key, int, int action, int mods) {
     }
     if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE && app.engine->goBack()) return;
     const char* name = keyName(key);
-    if (!name || action == GLFW_REPEAT) return;
+    if (!name) return;
+    if (action == GLFW_PRESS || action == GLFW_REPEAT) app.engine->input().keyEvents.push_back(name);
+    if (action == GLFW_REPEAT) return;
     if (action == GLFW_PRESS) app.engine->input().keysDown.insert(name);
     else app.engine->input().keysDown.erase(name);
+}
+
+void onChar(GLFWwindow* w, unsigned int codepoint) {
+    App& app = *static_cast<App*>(glfwGetWindowUserPointer(w));
+    appendUtf8(app.engine->input().typed, codepoint);
+}
+
+void onScroll(GLFWwindow* w, double, double dy) {
+    App& app = *static_cast<App*>(glfwGetWindowUserPointer(w));
+    app.engine->input().wheel += static_cast<float>(dy);
 }
 
 // En pantallas Retina / con escala, el raton va en puntos y el dibujo en pixeles.
@@ -247,7 +378,24 @@ int main(int argc, char** argv) {
         glfwSetKeyCallback(window, onKey);
         glfwSetMouseButtonCallback(window, onMouseButton);
         glfwSetCursorPosCallback(window, onCursor);
+        glfwSetCharCallback(window, onChar);
+        glfwSetScrollCallback(window, onScroll);
         if (fullscreen) toggleFullscreen(app);
+
+        // Funciones del sistema para el editor.
+        engine.hooks.getClipboard = [window]() {
+            const char* t = glfwGetClipboardString(window);
+            return std::string(t ? t : "");
+        };
+        engine.hooks.setClipboard = [window](const std::string& t) { glfwSetClipboardString(window, t.c_str()); };
+        engine.hooks.exportProject = exportProject;
+        engine.hooks.openPath = openPath;
+        {
+            std::error_code ec;
+            fsys::path projects = userFolder() / "Proyectos";
+            fsys::create_directories(projects, ec);
+            engine.projectsDir = u8s(projects);
+        }
 
         int fbw, fbh;
         glfwGetFramebufferSize(window, &fbw, &fbh);

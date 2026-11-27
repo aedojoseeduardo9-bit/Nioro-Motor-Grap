@@ -29,6 +29,7 @@ public:
     void update(double dt);
 
     bool hasError() const { return hasError_; }
+    const std::string& lastError() const { return lastError_; }
 
 private:
     bool callGlobal(const char* name, double arg, bool withArg);
@@ -37,6 +38,7 @@ private:
     JSRuntime* rt_ = nullptr;
     JSContext* ctx_ = nullptr;
     bool hasError_ = false;
+    std::string lastError_;
 };
 
 }  // namespace nioro

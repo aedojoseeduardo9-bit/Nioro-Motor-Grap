@@ -1,6 +1,6 @@
 # Compila Nioro Motor Grap y crea los instalables para Windows, Mac, Android y Linux.
 #
-# En cada push se publica la app "Nioro Juegos" (menu con todos los ejemplos) en la
+# En cada push se publica la aplicacion "Nioro Motor Grap" (el motor con su editor) en la
 # pagina de descargas: Releases -> "nioro-ultima".
 #
 # "Boton en la nube": Actions -> "Nioro Build" -> Run workflow, escribe la carpeta de tu
@@ -14,7 +14,7 @@ on:
     inputs:
       game:
         description: "Carpeta del juego a empaquetar"
-        default: "examples/menu"
+        default: "app"
         required: true
       name:
         description: "Nombre de la app (vacío = el de nioro.json)"
@@ -22,7 +22,7 @@ on:
         required: false
 
 env:
-  GAME: ${{ github.event.inputs.game || 'examples/menu' }}
+  GAME: ${{ github.event.inputs.game || 'app' }}
   NAME: ${{ github.event.inputs.name || '' }}
 
 jobs:
@@ -122,8 +122,8 @@ jobs:
           files=$(find paquetes/windows paquetes/mac paquetes/android paquetes/linux -type f)
           gh release delete nioro-ultima --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create nioro-ultima $files --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "Nioro Juegos - última versión" \
-            --notes "Instalables de la app Nioro Juegos (menú con todos los juegos de ejemplo).
+            --title "Nioro Motor Grap - última versión" \
+            --notes "Nioro Motor Grap: el motor gráfico con su editor. Crea proyectos, escribe el código, pulsa Jugar y exporta tu juego.
 
           - **Windows**: descarga el .zip, descomprímelo y abre el .exe. Si aparece \"Windows protegió su PC\": Más información → Ejecutar de todas formas.
           - **Mac**: abre el .dmg y arrastra la app a Aplicaciones. La primera vez: clic derecho en la app → Abrir (o Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente).

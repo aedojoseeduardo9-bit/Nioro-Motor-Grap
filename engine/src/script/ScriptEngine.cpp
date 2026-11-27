@@ -1,6 +1,10 @@
 #include "nioro/script/ScriptEngine.h"
 
 #include <cmath>
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <unordered_map>
 
 #include "quickjs.h"
@@ -208,6 +212,10 @@ const char* kPrelude = R"JS(
     get newTouches() { return touchesNew; },
     // Cuanto se movio el dedo / raton desde el frame anterior (para arrastrar).
     get drag() { return { x: dPx, y: dPy }; },
+    // Texto escrito en este frame y teclas pulsadas (con repeticion): para editores.
+    get text() { return n.typed(); },
+    get keyEvents() { return n.keyEvents(); },
+    get wheel() { return n.wheel(); },
   };
   const inRect = (t, x, y, w, h) => t.x >= x && t.x <= x + w && t.y >= y && t.y <= y + h;
 
@@ -405,7 +413,9 @@ R"JS(  // ---------------------------------------------------------------- Image
     quit() { n.quit(); },
     // "android", "windows", "mac" o "linux"
     get platform() { return n.platform(); },
-    // Abre otro juego (carpeta relativa a la carpeta inicial de la app).
+    // Ejecuta otro archivo .js del juego (para repartir el codigo en varios archivos).
+    include(path) { return n.include(String(path)); },
+    // Abre otro juego (carpeta relativa a la carpeta inicial de la app, o ruta completa).
     loadGame(path) { n.loadGame(String(path)); },
     // Vuelve al juego inicial (el menu). En PC: tecla Esc. En Android: boton Atras.
     back() { return n.back(); },
@@ -443,7 +453,26 @@ R"JS(  // ---------------------------------------------------------------- Image
 
   const say = (level) => (...a) => n.log(level, a.map((x) => (typeof x === "object" ? JSON.stringify(x) : String(x))).join(" "));
   g.console = { log: say(0), info: say(0), warn: say(1), error: say(2) };
-  Object.assign(g, { nioro, scene, materials, input, ui, storage, audio, particles, physics, images, Entity });
+  // Archivos del dispositivo (rutas completas). Pensado para el editor y herramientas.
+  const files = {
+    get projectsDir() { return n.projectsDir(); },
+    list(path) { return n.fsList(String(path)); },
+    read(path) { return n.fsRead(String(path)); },
+    write(path, text) { return n.fsWrite(String(path), String(text)); },
+    mkdir(path) { return n.fsMkdir(String(path)); },
+    remove(path) { return n.fsRemove(String(path)); },
+    rename(from, to) { return n.fsRename(String(from), String(to)); },
+    exists(path) { return n.fsExists(String(path)); },
+  };
+  const system = {
+    get clipboard() { return n.clipGet(); },
+    set clipboard(t) { n.clipSet(String(t)); },
+    exportProject(dir, name) { return n.exportProject(String(dir), String(name)); },
+    open(path) { return n.openPath(String(path)); },
+    get lastError() { return n.lastError(); },
+    clearError() { n.clearError(); },
+  };
+  Object.assign(g, { nioro, scene, materials, input, ui, storage, audio, particles, physics, images, files, system, Entity });
 })(globalThis);
 )JS";
 
@@ -1161,6 +1190,8 @@ NATIVE(n_raycast) {
     return arr;
 }
 
+NATIVE(n_include) { return JS_NewBool(ctx, engineOf(ctx)->includeScript(str(ctx, ARG(0)))); }
+
 NATIVE(n_loadGame) {
     engineOf(ctx)->requestGame(str(ctx, ARG(0)));
     return JS_UNDEFINED;
@@ -1199,6 +1230,139 @@ NATIVE(n_platform) {
 #else
     return JS_NewString(ctx, "linux");
 #endif
+}
+
+
+// --- Archivos (para el editor) -------------------------------------------------
+namespace stdfs = std::filesystem;
+
+// Rutas en UTF-8 (tildes y ñ funcionan tambien en Windows).
+stdfs::path upath(const std::string& s) { return stdfs::path(reinterpret_cast<const char8_t*>(s.c_str())); }
+std::string ustr(const stdfs::path& p) {
+    auto u = p.u8string();
+    return std::string(u.begin(), u.end());
+}
+
+NATIVE(n_fsList) {
+    JSValue arr = JS_NewArray(ctx);
+    std::error_code ec;
+    uint32_t i = 0;
+    std::vector<std::pair<std::string, bool>> items;
+    for (const auto& e : stdfs::directory_iterator(upath(str(ctx, ARG(0))), ec)) {
+        std::string name = ustr(e.path().filename());
+        if (!name.empty() && name[0] == '.') continue;
+        items.emplace_back(name, e.is_directory(ec));
+    }
+    std::sort(items.begin(), items.end());
+    for (const auto& it : items) {
+        JSValue o = JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx, o, "name", JS_NewString(ctx, it.first.c_str()));
+        JS_SetPropertyStr(ctx, o, "dir", JS_NewBool(ctx, it.second));
+        JS_SetPropertyUint32(ctx, arr, i++, o);
+    }
+    return arr;
+}
+
+NATIVE(n_fsRead) {
+    std::ifstream in(upath(str(ctx, ARG(0))), std::ios::binary);
+    if (!in) return JS_NULL;
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    std::string s = ss.str();
+    return JS_NewStringLen(ctx, s.data(), s.size());
+}
+
+NATIVE(n_fsWrite) {
+    stdfs::path p = upath(str(ctx, ARG(0)));
+    std::error_code ec;
+    if (p.has_parent_path()) stdfs::create_directories(p.parent_path(), ec);
+    std::ofstream out(p, std::ios::binary | std::ios::trunc);
+    if (!out) return JS_NewBool(ctx, false);
+    std::string data = str(ctx, ARG(1));
+    out.write(data.data(), static_cast<std::streamsize>(data.size()));
+    return JS_NewBool(ctx, static_cast<bool>(out));
+}
+
+NATIVE(n_fsMkdir) {
+    std::error_code ec;
+    stdfs::create_directories(upath(str(ctx, ARG(0))), ec);
+    return JS_NewBool(ctx, !ec);
+}
+
+NATIVE(n_fsRemove) {
+    std::error_code ec;
+    stdfs::remove_all(upath(str(ctx, ARG(0))), ec);
+    return JS_NewBool(ctx, !ec);
+}
+
+NATIVE(n_fsRename) {
+    std::error_code ec;
+    stdfs::rename(upath(str(ctx, ARG(0))), upath(str(ctx, ARG(1))), ec);
+    return JS_NewBool(ctx, !ec);
+}
+
+NATIVE(n_fsExists) {
+    std::error_code ec;
+    return JS_NewBool(ctx, stdfs::exists(upath(str(ctx, ARG(0))), ec));
+}
+
+NATIVE(n_projectsDir) {
+    (void)argc; (void)argv;
+    return JS_NewString(ctx, engineOf(ctx)->projectsDir.c_str());
+}
+
+NATIVE(n_clipGet) {
+    (void)argc; (void)argv;
+    auto& h = engineOf(ctx)->hooks;
+    return JS_NewString(ctx, h.getClipboard ? h.getClipboard().c_str() : "");
+}
+
+NATIVE(n_clipSet) {
+    auto& h = engineOf(ctx)->hooks;
+    if (h.setClipboard) h.setClipboard(str(ctx, ARG(0)));
+    return JS_NewBool(ctx, static_cast<bool>(h.setClipboard));
+}
+
+NATIVE(n_exportProject) {
+    auto& h = engineOf(ctx)->hooks;
+    if (!h.exportProject) return JS_NewString(ctx, "ERROR: este sistema aun no puede exportar desde la app");
+    return JS_NewString(ctx, h.exportProject(str(ctx, ARG(0)), str(ctx, ARG(1))).c_str());
+}
+
+NATIVE(n_openPath) {
+    auto& h = engineOf(ctx)->hooks;
+    if (h.openPath) h.openPath(str(ctx, ARG(0)));
+    return JS_NewBool(ctx, static_cast<bool>(h.openPath));
+}
+
+NATIVE(n_lastError) {
+    (void)argc; (void)argv;
+    return JS_NewString(ctx, engineOf(ctx)->lastError().c_str());
+}
+
+NATIVE(n_clearError) {
+    (void)argc; (void)argv;
+    engineOf(ctx)->clearLastError();
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_typed) {
+    (void)argc; (void)argv;
+    return JS_NewString(ctx, engineOf(ctx)->input().typed.c_str());
+}
+
+NATIVE(n_keyEvents) {
+    (void)argc; (void)argv;
+    const auto& ev = engineOf(ctx)->input().keyEvents;
+    JSValue arr = JS_NewArray(ctx);
+    for (size_t i = 0; i < ev.size(); ++i)
+        JS_SetPropertyUint32(ctx, arr, static_cast<uint32_t>(i), JS_NewString(ctx, ev[i].c_str()));
+    return arr;
+}
+
+NATIVE(n_wheel) {
+    (void)argc; (void)argv;
+    return JS_NewFloat64(ctx, engineOf(ctx)->input().wheel);
 }
 
 NATIVE(n_quit) {
@@ -1241,7 +1405,25 @@ const NativeFn kNatives[] = {
     {"time", n_time, 0},
     {"screen", n_screen, 1},
     {"quit", n_quit, 0},
+    {"fsList", n_fsList, 1},
+    {"fsRead", n_fsRead, 1},
+    {"fsWrite", n_fsWrite, 2},
+    {"fsMkdir", n_fsMkdir, 1},
+    {"fsRemove", n_fsRemove, 1},
+    {"fsRename", n_fsRename, 2},
+    {"fsExists", n_fsExists, 1},
+    {"projectsDir", n_projectsDir, 0},
+    {"clipGet", n_clipGet, 0},
+    {"clipSet", n_clipSet, 1},
+    {"exportProject", n_exportProject, 2},
+    {"openPath", n_openPath, 1},
+    {"lastError", n_lastError, 0},
+    {"clearError", n_clearError, 0},
+    {"typed", n_typed, 0},
+    {"keyEvents", n_keyEvents, 0},
+    {"wheel", n_wheel, 0},
     {"loadGame", n_loadGame, 1},
+    {"include", n_include, 1},
     {"back", n_back, 0},
     {"canGoBack", n_canGoBack, 0},
     {"exists", n_exists, 1},
@@ -1323,6 +1505,7 @@ void ScriptEngine::reportException() {
     if (!JS_IsUndefined(stack)) msg += "\n" + str(ctx_, stack);
     JS_FreeValue(ctx_, stack);
     JS_FreeValue(ctx_, exc);
+    lastError_ = msg;
     NIORO_ERROR("JavaScript: " + msg);
 }
 

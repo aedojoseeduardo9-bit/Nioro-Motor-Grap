@@ -1,5 +1,7 @@
 #include "nioro/Engine.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -9,6 +11,10 @@
 #include "nioro/render/Image.h"
 
 namespace nioro {
+
+namespace {
+std::string saveName(const std::string& gameDir);
+}
 
 Engine::Engine() = default;
 Engine::~Engine() { shutdown(); }
@@ -102,6 +108,20 @@ int Engine::presetSound(const std::string& preset) {
 bool Engine::loadGame(const std::string& gameDir) {
     if (rootDir_.empty()) rootDir_ = gameDir;
     gameDir_ = gameDir;
+    // Nombre del archivo de partida: "id" o "name" de nioro.json; si no, el nombre de la carpeta.
+    saveName_ = saveName(gameDir);
+    if (auto meta = fs::readFile(fs::join(gameDir, "nioro.json"))) {
+        for (const char* key : {"\"id\"", "\"name\""}) {
+            size_t k = meta->find(key);
+            if (k == std::string::npos) continue;
+            size_t a = meta->find('"', meta->find(':', k) + 1), b = a == std::string::npos ? a : meta->find('"', a + 1);
+            if (a == std::string::npos || b == std::string::npos) continue;
+            std::string v;
+            for (char c : meta->substr(a + 1, b - a - 1))
+                v += (std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == '-' || c == '_') ? c : '_';
+            if (!v.empty()) { saveName_ = v + ".json"; break; }
+        }
+    }
     std::string path = fs::join(gameDir, "main.js");
     auto src = fs::readFile(path);
     if (!src) {
@@ -114,7 +134,20 @@ bool Engine::loadGame(const std::string& gameDir) {
 bool Engine::loadGameSource(const std::string& source, const std::string& name) {
     started_ = false;
     bool ok = scripts_.run(source, name);
+    if (!ok) lastError_ = scripts_.lastError();
     if (ok) NIORO_INFO("Juego cargado: " + name + " (" + std::to_string(scene_.aliveCount()) + " entidades)");
+    return ok;
+}
+
+bool Engine::includeScript(const std::string& rel) {
+    std::string path = fs::join(gameDir_, rel);
+    auto src = fs::readFile(path);
+    if (!src) {
+        NIORO_ERROR("nioro.include: no existe " + path);
+        return false;
+    }
+    bool ok = scripts_.run(*src, path);
+    if (!ok) lastError_ = scripts_.lastError();
     return ok;
 }
 
@@ -147,7 +180,9 @@ void Engine::switchGame(const std::string& dir) {
 void Engine::update(double dt) {
     if (hasPending_) {
         hasPending_ = false;
-        switchGame(pendingGame_.empty() ? rootDir_ : fs::join(rootDir_, pendingGame_));
+        const std::string& p = pendingGame_;
+        bool absolute = !p.empty() && (p[0] == '/' || p[0] == '\\' || (p.size() > 1 && p[1] == ':'));
+        switchGame(p.empty() ? rootDir_ : absolute ? p : fs::join(rootDir_, p));
     }
     if (!started_) {
         started_ = true;
@@ -157,12 +192,26 @@ void Engine::update(double dt) {
     overlay_.clear();
     physics_.step(static_cast<float>(dt), scene_);
     scripts_.update(dt);
+    if (scripts_.hasError() && lastError_.empty()) lastError_ = scripts_.lastError();
+    input_.endFrame();
     particles_.update(static_cast<float>(dt), scene_);
 }
 
 void Engine::render() {
     renderer_.render(scene_, materials_);
     particles_.render(renderer_.viewProj(), renderer_.cameraRight(), renderer_.cameraUp());
+    // Si el juego tiene un error, se muestra encima (para corregirlo en el editor).
+    if (scripts_.hasError()) {
+        float w = static_cast<float>(renderer_.width()), s = std::min(w, static_cast<float>(renderer_.height())) / 540.0f;
+        std::string msg = scripts_.lastError();
+        size_t nl = msg.find('\n');
+        std::string first = nl == std::string::npos ? msg : msg.substr(0, nl);
+        overlay_.rect(0, 0, w, 96 * s, Color{0.55f, 0.08f, 0.1f, 0.92f});
+        overlay_.text("Error en el juego:", 16 * s, 14 * s, 16 * s, Color{1, 0.85f, 0.4f, 1}, TextAlign::Left);
+        overlay_.text(first.substr(0, 90), 16 * s, 40 * s, 14 * s, Color{1, 1, 1, 1}, TextAlign::Left);
+        if (canGoBack())
+            overlay_.text("Esc / Atras: volver al editor", 16 * s, 66 * s, 12 * s, Color{1, 1, 1, 0.7f}, TextAlign::Left);
+    }
     overlay_.render(renderer_.width(), renderer_.height());
 }
 
@@ -178,7 +227,7 @@ std::string saveName(const std::string& gameDir) {
 
 std::string Engine::loadSave() const {
     if (saveDir_.empty()) return "{}";
-    std::ifstream in(fs::join(saveDir_, saveName(gameDir_)), std::ios::binary);
+    std::ifstream in(fs::join(saveDir_, saveName_), std::ios::binary);
     if (!in) return "{}";
     std::ostringstream ss;
     ss << in.rdbuf();
@@ -187,7 +236,7 @@ std::string Engine::loadSave() const {
 
 bool Engine::writeSave(const std::string& json) const {
     if (saveDir_.empty()) return false;
-    std::string path = fs::join(saveDir_, saveName(gameDir_));
+    std::string path = fs::join(saveDir_, saveName_);
     std::string tmp = path + ".tmp";
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);

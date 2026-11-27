@@ -18,6 +18,17 @@ struct Input {
     struct Touch { int id; float x, y; };
     std::vector<Touch> touches;
 
+    // Para editores y campos de texto (se vacian cada frame):
+    std::string typed;                    // texto escrito en este frame (UTF-8)
+    std::vector<std::string> keyEvents;   // teclas pulsadas, con auto-repeticion
+    float wheel = 0;                      // rueda del raton (+ arriba)
+
+    void endFrame() {
+        typed.clear();
+        keyEvents.clear();
+        wheel = 0;
+    }
+
     bool key(const std::string& name) const { return keysDown.count(name) > 0; }
 };
 

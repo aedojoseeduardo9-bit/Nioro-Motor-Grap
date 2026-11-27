@@ -4,6 +4,7 @@
 #pragma once
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "nioro/render/Shader.h"
@@ -38,6 +39,11 @@ private:
     void useTexture(GLuint tex);
 
     struct Batch { GLuint texture; size_t start, count; };
+    // Atlas de la fuente: una textura con todas las letras (1 cuadro por letra).
+    GLuint atlas_ = 0;
+    int atlasW_ = 0, atlasH_ = 0;
+    std::unordered_map<uint32_t, int> atlasIndex_;
+    void buildAtlas();
     Shader shader_;
     GLuint vao_ = 0, vbo_ = 0, white_ = 0;
     std::vector<float> verts_;  // x, y, u, v, r, g, b, a

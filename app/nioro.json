@@ -1,0 +1,16 @@
+{
+  "name": "Nioro Motor Grap",
+  "id": "com.nioro.motorgrap",
+  "version": "0.5",
+  "include": {
+    "pelota-colores": "../examples/pelota-colores",
+    "mascota": "../examples/mascota",
+    "aventura-3d": "../examples/aventura-3d",
+    "juego-esquiva": "../examples/juego-esquiva",
+    "materiales": "../examples/materiales",
+    "hola-cubo": "../examples/hola-cubo"
+  },
+  "files": {
+    "ayuda.md": "../docs/api-javascript.md"
+  }
+}

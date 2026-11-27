@@ -7,6 +7,7 @@
 //   while (corriendo) { engine.update(dt); engine.render(); swap(); }
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -27,6 +28,15 @@ namespace nioro {
 constexpr const char* kEngineName = "Nioro Motor Grap";
 constexpr const char* kEngineVersion = "0.1.0";
 
+// Funciones que pone cada plataforma (PC / Android) para el editor.
+struct PlatformHooks {
+    std::function<std::string()> getClipboard;
+    std::function<void(const std::string&)> setClipboard;
+    // Exporta un proyecto para este sistema. Devuelve la ruta creada o "ERROR: motivo".
+    std::function<std::string(const std::string& projectDir, const std::string& name)> exportProject;
+    std::function<void(const std::string&)> openPath;  // abre una carpeta o archivo
+};
+
 class Engine {
 public:
     Engine();
@@ -39,6 +49,9 @@ public:
     bool loadGame(const std::string& gameDir);
     // Carga un juego directamente desde codigo fuente (para pruebas).
     bool loadGameSource(const std::string& source, const std::string& name = "main.js");
+
+    // Ejecuta otro archivo .js del juego en el mismo contexto (nioro.include).
+    bool includeScript(const std::string& relativePath);
 
     void resize(int width, int height);
     void update(double dt);
@@ -80,6 +93,13 @@ public:
     const std::string& rootDir() const { return rootDir_; }
 
     void requestQuit() { quit_ = true; }
+
+    PlatformHooks hooks;
+    std::string projectsDir;  // carpeta de proyectos del editor
+
+    // Ultimo error de JavaScript de un juego (se conserva al volver al editor).
+    const std::string& lastError() const { return lastError_; }
+    void clearLastError() { lastError_.clear(); }
     bool quitRequested() const { return quit_; }
 
 private:
@@ -95,8 +115,9 @@ private:
     MaterialLibrary materials_;
     ScriptEngine scripts_;
     void switchGame(const std::string& dir);
-    std::string gameDir_, rootDir_, pendingGame_;
+    std::string gameDir_, rootDir_, pendingGame_, saveName_ = "juego.json";
     bool hasPending_ = false;
+    std::string lastError_;
     double time_ = 0;
     bool started_ = false;
     bool quit_ = false;
