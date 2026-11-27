@@ -14,6 +14,26 @@ scene.environment.background([0.13, 0.11, 0.2]);
 // unlit: colores puros, sin luz ni sombras (estilo 2D).
 const pelota = scene.create("disc", { scale: RADIO_PELOTA * 2, unlit: true });
 
+// Estela que sigue a la pelota (particulas).
+let estela = null;
+function ponerEstela() {
+  if (estela) estela.remove();
+  estela = particles.emitter({
+    follow: pelota, rate: 60, color: RGB[colorPelota], size: 0.32, sizeEnd: 0, life: 0.35,
+    speed: 0.2, spread: 1, flat: true, shape: "circle", alpha: 0.6,
+  });
+}
+
+// Musica de fondo creada con notas (sintetizada por el motor).
+const MUSICA = {
+  bpm: 128, steps: 2,
+  tracks: [
+    { wave: "square", volume: 0.12, duty: 0.25, notes: "E5 . G5 . B5 . G5 . A5 . C6 . B5 . G5 . E5 . G5 . B5 . E6 . D6 . B5 . G5 . A5 ." },
+    { wave: "triangle", volume: 0.3, notes: "E3:4 E3:4 A2:4 A2:4 C3:4 C3:4 D3:4 B2:4" },
+    { wave: "noise", volume: 0.05, notes: "C6 . C6 C6 C6 . C6 C6 C6 . C6 C6 C6 . C6 C6 C6 . C6 C6 C6 . C6 C6 C6 . C6 C6 C6 . C6 C6" },
+  ],
+};
+
 let estado = "inicio";           // inicio | jugando | fin
 let y, vy, camY, colorPelota, puntos, siguienteY, obstaculos;
 let record = storage.get("record", 0);
@@ -21,6 +41,7 @@ let record = storage.get("record", 0);
 function ponerColorPelota(i) {
   colorPelota = i;
   pelota.setMaterial(COLORES[i]);
+  ponerEstela();
 }
 
 // --- Obstaculos -----------------------------------------------------------
@@ -107,6 +128,12 @@ function reiniciar() {
 function perder() {
   estado = "fin";
   pelota.visible = false;
+  audio.play("explosion");
+  audio.stopMusic();
+  // Explosion en los 4 colores.
+  for (let k = 0; k < 4; ++k)
+    particles.burst({ position: [0, y, 0.3], count: 25, color: RGB[k], speed: 6, speedRandom: 0.8,
+                      flat: true, shape: "circle", size: 0.22, sizeEnd: 0.05, life: 0.9, gravity: [0, -8, 0] });
   if (puntos > record) { record = puntos; storage.set("record", record); }
 }
 
@@ -121,9 +148,11 @@ nioro.onUpdate((dt) => {
       if (estado === "fin") reiniciar();
       estado = "jugando";
       vy = IMPULSO;
+      audio.music(MUSICA, { volume: 0.4 });
+      audio.play("salto");
     }
   } else {
-    if (toque) vy = IMPULSO;
+    if (toque) { vy = IMPULSO; audio.play("salto", { volume: 0.5 }); }
     vy += GRAVEDAD * dt;
     y += vy * dt;
     pelota.position.y = y;
@@ -139,12 +168,18 @@ nioro.onUpdate((dt) => {
         let nuevo;
         do { nuevo = Math.floor(Math.random() * 4); } while (nuevo === colorPelota);
         ponerColorPelota(nuevo);
+        audio.play("cambio");
+        particles.burst({ position: [0, o.y, 0.2], count: 30, color: RGB[nuevo], speed: 4, flat: true,
+                          shape: "star", size: 0.25, life: 0.5 });
         borrar(o); obstaculos.splice(i, 1);
         continue;
       }
       const c = colorEnPelota(o);
       if (c >= 0 && c !== colorPelota) { perder(); break; }
-      if (!o.contado && o.tipo !== "orbe" && y > o.y + (o.radio || 0)) { o.contado = true; puntos++; }
+      if (!o.contado && o.tipo !== "orbe" && y > o.y + (o.radio || 0)) {
+        o.contado = true; puntos++;
+        audio.play("punto", { pitch: 1 + Math.min(puntos, 20) * 0.02 });
+      }
       if (o.y < camY - ALTO_VISTA) { borrar(o); obstaculos.splice(i, 1); }
     }
     if (y < camY - ALTO_VISTA / 2 - 1) perder();
@@ -153,7 +188,7 @@ nioro.onUpdate((dt) => {
   // --- Interfaz ---
   const W = nioro.width, H = nioro.height, s = Math.min(W / 540, H / 960);
   if (estado === "jugando") {
-    ui.text(String(puntos), W / 2, 30 * s, { size: 64 * s, align: "center" });
+    ui.text(String(puntos), W / 2, 30 * s, { size: 64 * s, align: "center", shadow: true });
   } else {
     ui.rect(0, 0, W, H, [0, 0, 0, 0.45]);
     const titulo = estado === "inicio" ? "PELOTA DE COLORES" : "FIN DE LA PARTIDA";

@@ -28,7 +28,7 @@ jobs:
       - name: Dependencias
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libgles-dev libegl-dev libglfw3-dev xvfb mesa-utils
+          sudo apt-get install -y ninja-build libgles-dev libegl-dev libglfw3-dev libasound2-dev xvfb mesa-utils
       - name: Compilar
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release

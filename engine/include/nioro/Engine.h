@@ -10,7 +10,12 @@
 #include <memory>
 #include <string>
 
+#include <unordered_map>
+
+#include "nioro/audio/Audio.h"
 #include "nioro/input/Input.h"
+#include "nioro/physics/Physics.h"
+#include "nioro/render/Particles.h"
 #include "nioro/material/MaterialLibrary.h"
 #include "nioro/render/Overlay.h"
 #include "nioro/render/Renderer.h"
@@ -45,6 +50,16 @@ public:
     Input& input() { return input_; }
     Renderer& renderer() { return renderer_; }
     Overlay& overlay() { return overlay_; }
+    AudioEngine& audio() { return audio_; }
+    ParticleSystem& particles() { return particles_; }
+    PhysicsWorld& physics() { return physics_; }
+
+    // Recursos del juego (rutas relativas a la carpeta del juego). Se cachean.
+    int loadImage(const std::string& name, bool pixelArt = true);  // id de textura o -1
+    // Registra una imagen creada en codigo con ese nombre (reemplaza si existe).
+    int addImage(const std::string& name, const Image& img, bool pixelArt = true);
+    int loadSound(const std::string& name);                         // id de sonido o -1
+    int presetSound(const std::string& preset);                     // efecto sintetizado o -1
 
     // Carpeta donde se guardan las partidas (storage.set/get en JS).
     void setSaveDir(const std::string& dir) { saveDir_ = dir; }
@@ -64,6 +79,10 @@ private:
     Input input_;
     Renderer renderer_;
     Overlay overlay_;
+    AudioEngine audio_;
+    ParticleSystem particles_;
+    PhysicsWorld physics_;
+    std::unordered_map<std::string, int> imageCache_, soundCache_;
     std::string saveDir_;
     MaterialLibrary materials_;
     ScriptEngine scripts_;

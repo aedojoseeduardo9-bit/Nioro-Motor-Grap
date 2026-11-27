@@ -88,6 +88,9 @@ input.key("ArrowLeft")        // true mientras está pulsada
 input.keyPressed("Space")     // true solo en el frame en que se pulsa
 input.pointer                 // { x, y, down } - ratón o dedo
 input.tapped                  // true solo en el frame del toque / clic
+input.touches                 // todos los dedos: [{id, x, y}] (multitáctil)
+input.newTouches              // dedos que tocaron en este frame
+input.drag                    // {x, y}: cuánto se movió el dedo desde el frame anterior
 ```
 
 Teclas: `"A"`–`"Z"`, `"0"`–`"9"`, `"Space"`, `"Enter"`, `"Escape"`, `"ArrowLeft"`,
@@ -113,8 +116,17 @@ nioro.onUpdate(() => {
 | `ui.button(texto, x, y, ancho, alto, {background, color, size})` | dibuja un botón; devuelve `true` al tocarlo |
 | `ui.textWidth(texto, size)` | ancho del texto en píxeles |
 
-La fuente actual es de píxeles y solo ASCII: las tildes se muestran sin tilde. Una fuente
-con tildes y diseño propio está en la lista de pedidos.
+Más funciones de interfaz:
+
+| | |
+|---|---|
+| `ui.text(t, x, y, {shadow: true})` | texto con sombra |
+| `ui.circle(x, y, radio, [r,g,b,a])` | círculo |
+| `ui.image("pip.png", x, y, ancho, alto, {color, frame: [col, fila, cols, filas]})` | imagen (o un cuadro de una hoja de sprites) |
+| `ui.joystick("nombre", x, y, radio)` | joystick táctil; devuelve `{x, y, active}` con `y` hacia arriba |
+
+La fuente es **propia** (dibujada a mano en `engine/src/render/FontData.inc`, 5×9 píxeles) y tiene
+tildes, `ñ`, `ü`, `¿`, `¡` y símbolos como `♥ ★ • ← → ↑ ↓`. Se puede editar cambiando `#` y `.`.
 
 ## Guardar datos
 
@@ -126,3 +138,100 @@ storage.remove("record");
 
 Se guarda cualquier dato que se pueda pasar a JSON (números, textos, listas, objetos).
 En PC va a `~/.nioro/<juego>.json`; en Android, a la memoria interna de la app.
+
+## Imágenes y sprites
+
+Las imágenes PNG de la carpeta del juego se usan directamente (el lector de PNG es propio):
+
+```js
+const pip = scene.create("sprite", { image: "pip.png", scale: [2, 2, 1] });  // imagen plana 2D
+pip.setImage("pip_feliz.png");
+pip.setFrame(2, 0, 4, 1);      // cuadro 3 de una hoja de 4 cuadros en horizontal
+pip.alpha = 0.5;               // semitransparente
+scene.create("cube", { image: "caja.png" });   // imagen sobre un objeto 3D
+```
+
+También se pueden **dibujar imágenes con código**, sin ningún programa de dibujo:
+
+```js
+images.draw("corazon", [
+  ".aa.aa.",
+  "aaaaaaa",
+  ".aaaaa.",
+  "..aaa..",
+  "...a...",
+], { a: "#ff4060" });                     // cada letra es un color; "." = transparente
+
+images.generate("cielo", 4, 64, (x, y) => [0.3, 0.5, 1 - y / 64, 1]);  // degradado por función
+
+scene.create("sprite", { image: "corazon", scale: 1 });
+ui.image("corazon", 20, 20, 48, 48);
+```
+
+## Sonido y música
+
+Todo el audio lo genera el motor: no hace falta ningún archivo (aunque también lee `.wav`).
+
+```js
+audio.play("salto");                          // efecto listo
+audio.play("moneda", { volume: 0.5, pitch: 1.2 });
+audio.play("disparo.wav");                    // archivo WAV de la carpeta del juego
+audio.play({ wave: "square", freq: 300, freqEnd: 900, sustain: 0.1, release: 0.2 });  // efecto a medida
+audio.volume(0.8);                            // volumen general
+```
+
+Efectos listos (`audio.presets`): `salto`, `moneda`, `explosion`, `golpe`, `disparo`, `poder`, `click`,
+`perder`, `ganar`, `burbuja`, `pop`, `beso`, `comer`, `dormir`, `cambio`, `punto`, `alerta`, `paso`.
+
+Parámetros a medida: `wave` (`square`/`cuadrada`, `saw`/`sierra`, `sine`/`seno`, `noise`/`ruido`,
+`triangle`/`triangulo`), `freq`, `freqEnd`, `attack`, `sustain`, `release`, `volume`, `duty`, `vibrato`,
+`vibratoSpeed`, `arpeggio`, `lowpass`, `tremolo` y `preset` (para partir de un efecto listo).
+
+**Música con notas** (se repite sola):
+
+```js
+audio.music({
+  bpm: 120, steps: 2,                 // steps = pasos por pulso
+  tracks: [
+    { wave: "square", volume: 0.15, notes: "C5 E5 G5 C6:2 . G5 E5" },   // ":2" = dura 2 pasos, "." = silencio
+    { wave: "triangle", volume: 0.3, notes: "C3:4 G2:4" },
+  ],
+}, { volume: 0.5 });
+audio.stopMusic();
+```
+
+## Partículas
+
+```js
+particles.burst({                    // explosión de una vez
+  position: [0, 1, 0], count: 40,
+  color: [1, 0.8, 0.2], colorEnd: [1, 0.2, 0],
+  size: 0.3, sizeEnd: 0, speed: 5, spread: 1, life: 0.8,
+  gravity: [0, -9, 0], shape: "star",       // soft, circle, square, star, heart, ring
+  additive: true,                           // brillo (false = normal, para humo)
+  flat: false,                              // true = solo en el plano XY (2D)
+});
+
+const estela = particles.emitter({ follow: jugador, rate: 50, color: [0.3, 0.6, 1], size: 0.2, life: 0.4 });
+estela.stop(); estela.start(); estela.remove();
+```
+
+## Física
+
+```js
+physics.gravity(0, -20, 0);
+const suelo = scene.create("cube", { scale: [20, 1, 20], body: { static: true } });
+const bola = scene.create("sphere", { position: [0, 5, 0], body: { mass: 1, bounce: 0.6 } });
+
+bola.body.velocity.x = 3;            // velocidad
+bola.body.impulse(0, 8, 0);          // empujón
+if (bola.body.onGround) { /* está apoyada */ }
+
+bola.onCollide((otro) => { if (otro === meta) ganar(); });
+const moneda = scene.create("torus", { body: { static: true, trigger: true } });  // trigger: detecta, no choca
+const rayo = physics.raycast([0, 10, 0], [0, -1, 0], 50);   // {entity, distance} o null
+```
+
+Opciones del cuerpo: `mass`, `static`, `bounce`, `friction`, `trigger`, `kinematic` (lo mueves tú y empuja a
+los demás), `shape` (`"sphere"`/`"box"`, por defecto según la forma), `size`, `offset`, `gravityScale`, `lockZ`
+(juegos 2D).

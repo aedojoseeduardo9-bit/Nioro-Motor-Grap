@@ -10,9 +10,13 @@ con OpenGL ES 3.0 y exportación directa a **APK de Android**.
 |---|---|
 | ![Hola Cubo](docs/hola-cubo.png) | ![Esquiva](docs/esquiva.png) |
 
-![Pelota de Colores](docs/pelota-colores.png)
+| Aventura 3D (estilo Star Nova) |
+|---|
+| ![Aventura 3D](docs/aventura-3d.png) |
 
-*Pelota de Colores: juego 2D de ejemplo (toca para saltar y cruza el color de tu pelota).*
+![Mascota y Pelota de Colores](docs/mascota-y-pelota.png)
+
+*Mascota (estilo Pocket Pip) y Pelota de Colores (estilo Color Flow): todo creado desde cero con el motor.*
 
 *Capturas generadas automáticamente por el propio motor (`--screenshot`).*
 
@@ -23,8 +27,16 @@ con OpenGL ES 3.0 y exportación directa a **APK de Android**.
   calculados en la GPU: no ocupan espacio en disco. Ver [docs/materiales.md](docs/materiales.md).
 - **JavaScript nativo**: escribes `main.js` y el motor C++ lo ejecuta. Ver [docs/api-javascript.md](docs/api-javascript.md).
 - **Formas**: cubo, esfera, plano, cilindro, cono, toro, aro y formas planas 2D (cuadro, disco, arco).
-- **2D y 3D**: cámara 2D, colores puros, fondo liso; interfaz con texto, rectángulos y botones.
+- **2D y 3D**: cámara 2D, sprites, colores puros, fondo liso.
+- **Imágenes**: lector de PNG propio y **pixel art dibujado con código** (`images.draw`).
+- **Sonido propio**: sintetizador de efectos (18 listos), música con notas y lector de WAV.
+- **Partículas**: explosiones, estelas, burbujas, corazones, estrellas.
+- **Física**: gravedad, rebotes, choques, suelo, triggers y rayos.
+- **Interfaz**: fuente propia con tildes y ñ, botones, imágenes, joystick táctil, multitáctil.
 - **Guardar datos**: récords y progreso con `storage`.
+
+Todo esto está **escrito desde cero** dentro del motor: no usa programas ni librerías externas para
+imágenes, sonido, física, partículas ni texto.
 - **Entrada**: teclado, ratón y pantalla táctil con la misma API.
 - **Android**: `NativeActivity` + EGL + GLES3. Sin código Java. Ver [docs/android.md](docs/android.md).
 - **Herramienta `nioro`**: compilar, ejecutar, crear juegos y **compilar APK con un comando**.
@@ -33,15 +45,22 @@ con OpenGL ES 3.0 y exportación directa a **APK de Android**.
 ## Empezar en 1 minuto (Linux)
 
 ```bash
-sudo apt install cmake ninja-build g++ libgles-dev libegl-dev libglfw3-dev
+sudo apt install cmake ninja-build g++ libgles-dev libegl-dev libglfw3-dev libasound2-dev
 ```
 
 ```bash
 python3 tools/nioro.py run examples/hola-cubo
 ```
 
-Otros ejemplos: `examples/materiales` (galería, ESPACIO cambia materiales),
-`examples/juego-esquiva` (3D; flechas o toques) y `examples/pelota-colores` (2D; toca para saltar).
+Otros ejemplos:
+
+| Ejemplo | Qué muestra |
+|---|---|
+| `examples/pelota-colores` | 2D estilo Color Flow: toca para saltar, sonido, música, partículas, récord |
+| `examples/mascota` | mascota virtual estilo Pocket Pip: pixel art en código, botones, guardado en tiempo real |
+| `examples/aventura-3d` | 3D estilo Star Nova: islas flotantes, física, joystick, estrellas |
+| `examples/juego-esquiva` | 3D arcade sencillo |
+| `examples/materiales` | galería de materiales (ESPACIO cambia) |
 
 ## Tu primer juego
 

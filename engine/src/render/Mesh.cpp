@@ -21,7 +21,7 @@ MeshData cube(float size) {
         const float sy[4] = {-1, -1, 1, 1};
         for (int i = 0; i < 4; ++i) {
             Vec3 p = (n + u * sx[i] + v * sy[i]) * h;
-            d.vertices.push_back({p, n});
+            d.vertices.push_back({p, n, (sx[i] + 1) * 0.5f, 1.0f - (sy[i] + 1) * 0.5f});
         }
         // Orden antihorario visto desde fuera.
         Vec3 e1 = d.vertices[base + 1].position - d.vertices[base].position;
@@ -43,7 +43,7 @@ MeshData plane(float size, int divisions) {
         for (int x = 0; x <= divisions; ++x) {
             float fx = -h + size * x / divisions;
             float fz = -h + size * z / divisions;
-            d.vertices.push_back({{fx, 0, fz}, {0, 1, 0}});
+            d.vertices.push_back({{fx, 0, fz}, {0, 1, 0}, float(x) / divisions, float(z) / divisions});
         }
     uint32_t row = divisions + 1;
     for (int z = 0; z < divisions; ++z)
@@ -63,7 +63,7 @@ MeshData sphere(float radius, int segments, int rings) {
             float u = static_cast<float>(s) / segments;
             float theta = u * 2.0f * kPi;
             Vec3 n(std::sin(phi) * std::cos(theta), std::cos(phi), std::sin(phi) * std::sin(theta));
-            d.vertices.push_back({n * radius, n});
+            d.vertices.push_back({n * radius, n, u, v});
         }
     }
     uint32_t row = segments + 1;
@@ -152,7 +152,7 @@ MeshData quad(float size) {
     MeshData d;
     float h = size * 0.5f;
     Vec3 n(0, 0, 1);
-    d.vertices = {{{-h, -h, 0}, n}, {{h, -h, 0}, n}, {{h, h, 0}, n}, {{-h, h, 0}, n}};
+    d.vertices = {{{-h, -h, 0}, n, 0, 1}, {{h, -h, 0}, n, 1, 1}, {{h, h, 0}, n, 1, 0}, {{-h, h, 0}, n, 0, 0}};
     d.indices = {0, 1, 2, 0, 2, 3};
     return d;
 }
@@ -160,10 +160,11 @@ MeshData quad(float size) {
 MeshData disc(float radius, int segments) {
     MeshData d;
     Vec3 n(0, 0, 1);
-    d.vertices.push_back({{0, 0, 0}, n});
+    d.vertices.push_back({{0, 0, 0}, n, 0.5f, 0.5f});
     for (int s = 0; s <= segments; ++s) {
         float t = 2.0f * kPi * s / segments;
-        d.vertices.push_back({{std::cos(t) * radius, std::sin(t) * radius, 0}, n});
+        d.vertices.push_back({{std::cos(t) * radius, std::sin(t) * radius, 0}, n, 0.5f + std::cos(t) * 0.5f,
+                              0.5f - std::sin(t) * 0.5f});
     }
     for (int s = 0; s < segments; ++s) d.indices.insert(d.indices.end(), {0u, uint32_t(s + 1), uint32_t(s + 2)});
     return d;
@@ -207,6 +208,8 @@ Mesh::Mesh(const MeshData& data) {
     glEnableVertexAttribArray(1);
     glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
                           reinterpret_cast<void*>(offsetof(Vertex, normal)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, u)));
     glBindVertexArray(0);
 }
 

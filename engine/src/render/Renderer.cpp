@@ -1,5 +1,7 @@
 #include "nioro/render/Renderer.h"
 
+#include <algorithm>
+
 #include "nioro/core/Log.h"
 #include "nioro/material/MaterialLibrary.h"
 
@@ -13,8 +15,10 @@ namespace {
 const char* kPbrVertex = R"(#version 300 es
 layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUV;
 
 uniform mat4 uModel;
+uniform vec4 uUVRect;
 uniform mat4 uViewProj;
 uniform mat3 uNormalMat;
 uniform vec3 uObjectScale;
@@ -23,8 +27,10 @@ out vec3 vWorldPos;
 out vec3 vNormal;
 out vec3 vLocalPos;
 out vec3 vLocalNormal;
+out vec2 vUV;
 
 void main() {
+    vUV = uUVRect.xy + aUV * uUVRect.zw;
     vec4 world = uModel * vec4(aPosition, 1.0);
     vWorldPos = world.xyz;
     vNormal = normalize(uNormalMat * aNormal);
@@ -41,7 +47,12 @@ in vec3 vWorldPos;
 in vec3 vNormal;
 in vec3 vLocalPos;
 in vec3 vLocalNormal;
+in vec2 vUV;
 out vec4 fragColor;
+
+uniform sampler2D uTexture;
+uniform int uHasTexture;
+uniform float uAlpha;
 
 uniform vec3 uBaseColor;
 uniform vec3 uSecondColor;
@@ -230,7 +241,17 @@ void main() {
 
     float rough = uRoughness;
     float metal = uMetallic;
-    vec3 albedo = evalPattern(vLocalPos, vLocalNormal, rough, metal) * uTint;
+    vec3 albedo;
+    float alpha = uAlpha;
+    if (uHasTexture == 1) {
+        vec4 tex = texture(uTexture, vUV);
+        alpha *= tex.a;
+        if (alpha < 0.01) discard;
+        vec3 texLin = pow(tex.rgb, vec3(2.2));
+        albedo = (uUnlit == 1 ? texLin : evalPattern(vLocalPos, vLocalNormal, rough, metal) * texLin) * uTint;
+    } else {
+        albedo = evalPattern(vLocalPos, vLocalNormal, rough, metal) * uTint;
+    }
 
     // Envejecimiento: suciedad en zonas, mas rugosidad, menos brillo metalico.
     if (uWear > 0.0) {
@@ -242,7 +263,7 @@ void main() {
         metal *= 1.0 - 0.4 * dirt;
     }
     if (uUnlit == 1) {
-        fragColor = vec4(pow(clamp(albedo + uEmissive * 0.15, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
+        fragColor = vec4(pow(clamp(albedo + uEmissive * 0.15, 0.0, 1.0), vec3(1.0 / 2.2)), alpha);
         return;
     }
     rough = clamp(rough, 0.04, 1.0);
@@ -277,7 +298,7 @@ void main() {
     }
 
     color = acesTonemap(color * uExposure);
-    fragColor = vec4(pow(color, vec3(1.0 / 2.2)), 1.0);
+    fragColor = vec4(pow(color, vec3(1.0 / 2.2)), alpha);
 }
 )";
 
@@ -341,6 +362,12 @@ bool Renderer::init() {
     meshes_[static_cast<size_t>(MeshType::Disc)] = std::make_unique<Mesh>(shapes::disc());
     meshes_[static_cast<size_t>(MeshType::Ring)] = std::make_unique<Mesh>(shapes::torus(0.5f, 0.035f, 96, 16));
 
+    Image whiteImg;
+    whiteImg.width = whiteImg.height = 1;
+    whiteImg.rgba = {255, 255, 255, 255};
+    white_ = std::make_unique<Texture>();
+    white_->create(whiteImg, true);
+
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glEnable(GL_CULL_FACE);
@@ -374,6 +401,57 @@ const Mesh* Renderer::meshFor(const Entity& e) {
     return arcMeshes_.emplace(deg, std::make_unique<Mesh>(shapes::arc(static_cast<float>(deg)))).first->second.get();
 }
 
+int Renderer::addTexture(const Image& img, bool pixelArt) {
+    auto t = std::make_unique<Texture>();
+    if (!t->create(img, pixelArt)) return -1;
+    textures_.push_back(std::move(t));
+    return static_cast<int>(textures_.size()) - 1;
+}
+
+const Texture* Renderer::texture(int id) const {
+    if (id < 0 || id >= static_cast<int>(textures_.size())) return nullptr;
+    return textures_[id].get();
+}
+
+void Renderer::drawEntity(const Entity& e, const MaterialLibrary& materials) {
+    const Mesh* mesh = meshFor(e);
+    if (!mesh) return;
+    bool flat = e.mesh == MeshType::Quad || e.mesh == MeshType::Disc || e.mesh == MeshType::Arc ||
+                e.mesh == MeshType::Plane;
+    if (flat) glDisable(GL_CULL_FACE);
+    else glEnable(GL_CULL_FACE);
+
+    Mat4 rot = Mat4::rotationEuler(e.rotation);
+    Mat4 model = Mat4::translation(e.position) * rot * Mat4::scale(e.scale);
+    // Matriz de normales = R * S^-1 (inversa transpuesta de R*S).
+    Vec3 inv(e.scale.x != 0 ? 1.0f / e.scale.x : 0, e.scale.y != 0 ? 1.0f / e.scale.y : 0,
+             e.scale.z != 0 ? 1.0f / e.scale.z : 0);
+    Mat4 normalMat = rot * Mat4::scale(inv);
+
+    const Material& m = material(materials, e.material);
+    pbr_.set("uModel", model);
+    pbr_.setMat3("uNormalMat", normalMat);
+    pbr_.set("uObjectScale", e.scale);
+    pbr_.set("uBaseColor", m.baseColor);
+    pbr_.set("uSecondColor", m.secondColor);
+    pbr_.set("uEmissive", m.emissive);
+    pbr_.set("uTint", e.tint);
+    pbr_.set("uMetallic", m.metallic);
+    pbr_.set("uRoughness", m.roughness);
+    pbr_.set("uPatternScale", m.patternScale);
+    pbr_.set("uWear", m.wear);
+    pbr_.set("uPattern", static_cast<int>(m.pattern));
+    pbr_.set("uUnlit", e.unlit ? 1 : 0);
+    pbr_.set("uAlpha", e.alpha);
+    glUniform4f(glGetUniformLocation(pbr_.id(), "uUVRect"), e.uvRect[0], e.uvRect[1], e.uvRect[2], e.uvRect[3]);
+    const Texture* tex = texture(e.texture);
+    pbr_.set("uHasTexture", tex ? 1 : 0);
+    if (tex) tex->bind(0);
+    mesh->draw();
+    stats_.drawCalls++;
+    stats_.triangles += mesh->indexCount() / 3;
+}
+
 void Renderer::render(const Scene& scene, const MaterialLibrary& materials) {
     stats_ = {};
     glViewport(0, 0, width_, height_);
@@ -393,6 +471,9 @@ void Renderer::render(const Scene& scene, const MaterialLibrary& materials) {
     }
     Mat4 view = Mat4::lookAt(cam.position, cam.target, Vec3(0, 1, 0));
     Mat4 viewProj = proj * view;
+    viewProj_ = viewProj;
+    camRight_ = Vec3(view.at(0, 0), view.at(0, 1), view.at(0, 2));
+    camUp_ = Vec3(view.at(1, 0), view.at(1, 1), view.at(1, 2));
     Vec3 toLight = normalize(-light.direction);
     Vec3 lightColor = light.color * light.intensity;
 
@@ -428,39 +509,33 @@ void Renderer::render(const Scene& scene, const MaterialLibrary& materials) {
     pbr_.set("uFogDensity", env.fogDensity);
     pbr_.set("uExposure", env.exposure);
 
+    pbr_.set("uTexture", 0);
+
+    // 1) Objetos opacos.
+    std::vector<const Entity*> transparent;
     for (const Entity& e : scene.entities()) {
-        if (!e.alive || !e.visible) continue;
-        const Mesh* mesh = meshFor(e);
-        if (!mesh) continue;
-        bool flat = e.mesh == MeshType::Quad || e.mesh == MeshType::Disc || e.mesh == MeshType::Arc ||
-                    e.mesh == MeshType::Plane;
-        if (flat) glDisable(GL_CULL_FACE);
-        else glEnable(GL_CULL_FACE);
+        if (!e.alive || !e.visible || e.alpha <= 0.0f) continue;
+        const Texture* tex = texture(e.texture);
+        if (e.alpha < 1.0f || (tex && tex->hasAlpha())) {
+            transparent.push_back(&e);
+            continue;
+        }
+        drawEntity(e, materials);
+    }
 
-        Mat4 rot = Mat4::rotationEuler(e.rotation);
-        Mat4 model = Mat4::translation(e.position) * rot * Mat4::scale(e.scale);
-        // Matriz de normales = R * S^-1 (inversa transpuesta de R*S).
-        Vec3 inv(e.scale.x != 0 ? 1.0f / e.scale.x : 0, e.scale.y != 0 ? 1.0f / e.scale.y : 0,
-                 e.scale.z != 0 ? 1.0f / e.scale.z : 0);
-        Mat4 normalMat = rot * Mat4::scale(inv);
-
-        const Material& m = material(materials, e.material);
-        pbr_.set("uModel", model);
-        pbr_.setMat3("uNormalMat", normalMat);
-        pbr_.set("uObjectScale", e.scale);
-        pbr_.set("uBaseColor", m.baseColor);
-        pbr_.set("uSecondColor", m.secondColor);
-        pbr_.set("uEmissive", m.emissive);
-        pbr_.set("uTint", e.tint);
-        pbr_.set("uMetallic", m.metallic);
-        pbr_.set("uRoughness", m.roughness);
-        pbr_.set("uPatternScale", m.patternScale);
-        pbr_.set("uWear", m.wear);
-        pbr_.set("uPattern", static_cast<int>(m.pattern));
-        pbr_.set("uUnlit", e.unlit ? 1 : 0);
-        mesh->draw();
-        stats_.drawCalls++;
-        stats_.triangles += mesh->indexCount() / 3;
+    // 2) Transparentes (sprites, cristal...): de atras hacia delante.
+    if (!transparent.empty()) {
+        Vec3 camPos = cam.position;
+        std::sort(transparent.begin(), transparent.end(), [&](const Entity* a, const Entity* b) {
+            Vec3 da = a->position - camPos, db = b->position - camPos;
+            return dot(da, da) > dot(db, db);
+        });
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        for (const Entity* e : transparent) drawEntity(*e, materials);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
     }
     glBindVertexArray(0);
 }

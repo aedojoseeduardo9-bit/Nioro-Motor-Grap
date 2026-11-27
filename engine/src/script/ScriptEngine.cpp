@@ -1,6 +1,7 @@
 #include "nioro/script/ScriptEngine.h"
 
 #include <cmath>
+#include <unordered_map>
 
 #include "quickjs.h"
 
@@ -26,7 +27,14 @@ const char* kPrelude = R"JS(
     if (id < 0) { n.log(1, "Material no encontrado: " + m); return 0; }
     return id;
   };
+  const arr3 = (a, d) => (a === undefined ? d : a);
+  const toColor = (c) => {
+    c = c || [1, 1, 1, 1];
+    return [c[0], c[1], c[2], c[3] === undefined ? 1 : c[3]];
+  };
+  const idOf = (e) => (e && typeof e === "object" ? e.id : e);
 
+  // ---------------------------------------------------------------- Entidades
   class Vec3Proxy {
     constructor(id, kind) { this._id = id; this._k = kind; }
     get x() { return n.get(this._id, this._k, 0); }
@@ -39,6 +47,28 @@ const char* kPrelude = R"JS(
     toArray() { return [this.x, this.y, this.z]; }
   }
 
+  class BodyVelocity {
+    constructor(id) { this._id = id; }
+    get x() { return n.bodyGet(this._id, 0); }
+    get y() { return n.bodyGet(this._id, 1); }
+    get z() { return n.bodyGet(this._id, 2); }
+    set x(v) { n.bodySet(this._id, 0, v); }
+    set y(v) { n.bodySet(this._id, 1, v); }
+    set z(v) { n.bodySet(this._id, 2, v); }
+    set(x, y, z) { n.bodySet(this._id, 4, x, y, z || 0); return this; }
+  }
+
+  class Body {
+    constructor(id) { this._id = id; this.velocity = new BodyVelocity(id); }
+    get onGround() { return !!n.bodyGet(this._id, 3); }
+    // Empujon instantaneo (se divide por la masa).
+    impulse(x, y, z) { n.bodySet(this._id, 5, x, y, z || 0); return this; }
+    remove() { n.bodyRemove(this._id); }
+  }
+
+  const registry = new Map();       // id -> Entity
+  const collideHandlers = new Map(); // id -> [fn]
+
   class Entity {
     constructor(id) {
       this.id = id;
@@ -46,12 +76,13 @@ const char* kPrelude = R"JS(
       this.rotation = new Vec3Proxy(id, 1);
       this.scale = new Vec3Proxy(id, 2);
       this.color = new Vec3Proxy(id, 3);
+      this.body = null;
     }
     setPosition(x, y, z) { n.set(this.id, 0, x, y, z); return this; }
     setRotation(x, y, z) { n.set(this.id, 1, x, y, z); return this; }
     setScale(x, y, z) {
       if (y === undefined) { y = x; z = x; }
-      n.set(this.id, 2, x, y, z); return this;
+      n.set(this.id, 2, x, y, z === undefined ? 1 : z); return this;
     }
     setColor(r, g, b) { n.set(this.id, 3, r, g, b); return this; }
     setMaterial(m) { n.setMaterial(this.id, toMaterialId(m)); return this; }
@@ -62,7 +93,27 @@ const char* kPrelude = R"JS(
     get alive() { return n.alive(this.id); }
     get unlit() { return n.getUnlit(this.id); }
     set unlit(v) { n.setUnlit(this.id, !!v); }
-    destroy() { n.destroy(this.id); }
+    get alpha() { return n.getAlpha(this.id); }
+    set alpha(v) { n.setAlpha(this.id, v); }
+    // Imagen PNG de la carpeta del juego. pixelArt=false la suaviza.
+    setImage(name, pixelArt) { n.setImage(this.id, String(name || ""), pixelArt !== false); return this; }
+    // Cuadro de una hoja de sprites: columna, fila, columnas, filas.
+    setFrame(col, row, cols, rows) {
+      n.setUV(this.id, col / cols, row / rows, 1 / cols, 1 / rows); return this;
+    }
+    // Fisica: { mass, static, bounce, friction, trigger, kinematic, shape, size, lockZ, gravityScale }
+    addBody(opts) { n.bodyAdd(this.id, opts || {}); this.body = new Body(this.id); return this.body; }
+    onCollide(fn) {
+      if (!collideHandlers.has(this.id)) collideHandlers.set(this.id, []);
+      collideHandlers.get(this.id).push(fn);
+      return this;
+    }
+    destroy() {
+      n.destroy(this.id);
+      registry.delete(this.id);
+      collideHandlers.delete(this.id);
+      this.body = null;
+    }
     distanceTo(o) {
       const dx = this.position.x - o.position.x, dy = this.position.y - o.position.y,
             dz = this.position.z - o.position.z;
@@ -70,14 +121,16 @@ const char* kPrelude = R"JS(
     }
   }
 
-  const arr3 = (a, d) => (a === undefined ? d : a);
-
+  // ---------------------------------------------------------------- Escena
   const scene = {
     create(mesh, opts) {
       opts = opts || {};
-      const id = n.create(String(mesh || "cube"));
+      mesh = String(mesh || "cube");
+      const sprite = mesh === "sprite" || mesh === "imagen";
+      const id = n.create(sprite ? "quad" : mesh);
       if (id < 0) throw new Error("Forma desconocida: " + mesh);
       const e = new Entity(id);
+      registry.set(id, e);
       if (opts.position) e.setPosition(...opts.position);
       if (opts.rotation) e.setRotation(...opts.rotation);
       if (opts.scale !== undefined) {
@@ -87,10 +140,20 @@ const char* kPrelude = R"JS(
       if (opts.color) e.setColor(...opts.color);
       if (opts.material !== undefined) e.setMaterial(opts.material);
       if (opts.angle !== undefined) n.setArc(id, opts.angle);
-      if (opts.unlit) n.setUnlit(id, true);
+      if (opts.unlit || (sprite && opts.unlit !== false)) n.setUnlit(id, true);
+      if (opts.image) e.setImage(opts.image, opts.pixelArt);
+      if (opts.frame) e.setFrame(...opts.frame);
+      if (opts.alpha !== undefined) e.alpha = opts.alpha;
+      if (opts.visible === false) e.visible = false;
+      if (opts.body) e.addBody(opts.body === true ? {} : opts.body);
       return e;
     },
-    clear() { n.clear(); },
+    entity(id) { return registry.get(id) || null; },
+    clear() {
+      n.clear();
+      registry.clear();
+      collideHandlers.clear();
+    },
     get count() { return n.count(); },
     camera: {
       set(position, target, fov) {
@@ -113,7 +176,6 @@ const char* kPrelude = R"JS(
               ...arr3(ground, [0.25, 0.23, 0.21]));
       },
       fog(density) { n.env(0, density); },
-      // Fondo de un color [r,g,b] (0..1). Sin argumentos vuelve al cielo.
       background(c) { if (c) n.background(c[0], c[1], c[2]); else n.background(); },
       ambient(v) { n.env(1, v); },
       exposure(v) { n.env(2, v); },
@@ -128,50 +190,141 @@ const char* kPrelude = R"JS(
     random() { return Math.floor(Math.random() * n.materialCount()); },
   };
 
+  // ---------------------------------------------------------------- Entrada
   const watchedKeys = {};
-  let pointerWasDown = false, pointerTapped = false;
+  let touchesNow = [], touchesNew = [], prevIds = new Set();
+  let pointerWasDown = false, pointerTapped = false, lastPx = 0, lastPy = 0, dPx = 0, dPy = 0;
   const input = {
     key(name) { return n.key(String(name)); },
-    // true solo en el frame en que se pulsa la tecla.
     keyPressed(name) {
       name = String(name);
       if (!(name in watchedKeys)) watchedKeys[name] = n.key(name);
       return n.key(name) && !watchedKeys[name];
     },
     get pointer() { return { x: n.pointer(0), y: n.pointer(1), down: n.pointer(2) > 0 }; },
-    // true solo en el frame en que se toca la pantalla / se hace clic.
     get tapped() { return pointerTapped; },
+    // Todos los dedos: [{id, x, y}]. newTouches = los que empezaron en este frame.
+    get touches() { return touchesNow; },
+    get newTouches() { return touchesNew; },
+    // Cuanto se movio el dedo / raton desde el frame anterior (para arrastrar).
+    get drag() { return { x: dPx, y: dPy }; },
   };
+  const inRect = (t, x, y, w, h) => t.x >= x && t.x <= x + w && t.y >= y && t.y <= y + h;
 
-  const toColor = (c) => {
-    c = c || [1, 1, 1, 1];
-    return [c[0], c[1], c[2], c[3] === undefined ? 1 : c[3]];
-  };
+  // ---------------------------------------------------------------- Interfaz
   const ALIGN = { left: 0, center: 1, right: 2 };
+  const sticks = {};
   const ui = {
     text(t, x, y, o) {
       o = o || {};
       const c = toColor(o.color);
-      n.uiText(String(t), x, y, o.size || 24, c[0], c[1], c[2], c[3], ALIGN[o.align] || 0);
+      n.uiText(String(t), x, y, o.size || 24, c[0], c[1], c[2], c[3], ALIGN[o.align] || 0, !!o.shadow);
     },
     rect(x, y, w, h, color) {
       const c = toColor(color);
       n.uiRect(x, y, w, h, c[0], c[1], c[2], c[3]);
     },
+    circle(x, y, r, color) {
+      const c = toColor(color);
+      n.uiCircle(x, y, r, c[0], c[1], c[2], c[3]);
+    },
+    // Imagen PNG. o = { color, frame: [col, row, cols, rows], smooth }
+    image(name, x, y, w, h, o) {
+      o = o || {};
+      const c = toColor(o.color);
+      let u0 = 0, v0 = 0, u1 = 1, v1 = 1;
+      if (o.frame) {
+        const [col, row, cols, rows] = o.frame;
+        u0 = col / cols; v0 = row / rows; u1 = u0 + 1 / cols; v1 = v0 + 1 / rows;
+      }
+      n.uiImage(String(name), x, y, w, h, c[0], c[1], c[2], c[3], u0, v0, u1, v1, !o.smooth);
+    },
+    imageSize(name) { const s = n.imageSize(String(name)); return { width: s[0], height: s[1] }; },
     textWidth(t, size) { return n.uiTextWidth(String(t), size || 24); },
-    // Boton: lo dibuja y devuelve true si lo tocaron en este frame.
+    // Boton: lo dibuja y devuelve true si lo tocaron en este frame (multitactil).
     button(t, x, y, w, h, o) {
       o = o || {};
-      const p = input.pointer;
-      const over = p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h;
+      const pressed = touchesNow.some((p) => inRect(p, x, y, w, h));
       const bg = toColor(o.background || [1, 1, 1, 0.15]);
-      ui.rect(x, y, w, h, over && p.down ? [bg[0], bg[1], bg[2], Math.min(1, bg[3] + 0.2)] : bg);
-      const size = o.size || h * 0.45;
-      ui.text(t, x + w / 2, y + (h - size) / 2, { size, color: o.color, align: "center" });
-      return over && pointerTapped;
+      ui.rect(x, y, w, h, pressed ? [bg[0], bg[1], bg[2], Math.min(1, bg[3] + 0.2)] : bg);
+      if (o.image) ui.image(o.image, x + h * 0.15, y + h * 0.15, h * 0.7, h * 0.7);
+      const size = o.size || h * 0.4;
+      const tx = o.image ? x + h * 0.9 + (w - h * 0.9) / 2 : x + w / 2;
+      ui.text(t, tx, y + (h - size) / 2, { size, color: o.color, align: "center", shadow: o.shadow });
+      return touchesNew.some((p) => inRect(p, x, y, w, h));
+    },
+    // Joystick tactil. Devuelve {x, y, active}: x a la derecha, y hacia ARRIBA (-1..1).
+    joystick(name, x, y, radius, o) {
+      o = o || {};
+      const s = sticks[name] || (sticks[name] = { touch: null });
+      if (s.touch !== null && !touchesNow.some((t) => t.id === s.touch)) s.touch = null;
+      if (s.touch === null) {
+        const t = touchesNew.find((t) => Math.hypot(t.x - x, t.y - y) <= radius * 1.4);
+        if (t) s.touch = t.id;
+      }
+      let jx = 0, jy = 0;
+      if (s.touch !== null) {
+        const t = touchesNow.find((t) => t.id === s.touch);
+        jx = (t.x - x) / radius; jy = -(t.y - y) / radius;
+        const l = Math.hypot(jx, jy);
+        if (l > 1) { jx /= l; jy /= l; }
+      }
+      const base = toColor(o.color || [1, 1, 1, 0.18]);
+      ui.circle(x, y, radius, base);
+      ui.circle(x + jx * radius * 0.6, y - jy * radius * 0.6, radius * 0.45, [base[0], base[1], base[2], Math.min(1, base[3] * 2.5)]);
+      return { x: jx, y: jy, active: s.touch !== null };
     },
   };
 
+  // ---------------------------------------------------------------- Imagenes en codigo
+  const hexColor = (c) => {
+    if (Array.isArray(c)) return [c[0] * 255, c[1] * 255, c[2] * 255, (c[3] === undefined ? 1 : c[3]) * 255];
+    let h = String(c).replace("#", "");
+    if (h.length === 3) h = h.split("").map((x) => x + x).join("");
+    const v = parseInt(h.slice(0, 6), 16);
+    const a = h.length >= 8 ? parseInt(h.slice(6, 8), 16) : 255;
+    return [(v >> 16) & 255, (v >> 8) & 255, v & 255, a];
+  };
+  const images = {
+    // Pixel art escrito como texto. Cada letra es un color de la paleta; "." = transparente.
+    // images.draw("pip", ["..aa..", ".abba."], { a: "#8b5a2b", b: "#f4d1a0" })
+    draw(name, rows, palette, o) {
+      o = o || {};
+      const s = Math.max(1, o.scale | 0 || 1);
+      const h = rows.length, w = Math.max(...rows.map((r) => r.length));
+      const pal = {};
+      for (const k in palette) pal[k] = hexColor(palette[k]);
+      const px = new Array(w * s * h * s * 4).fill(0);
+      for (let y = 0; y < h; ++y)
+        for (let x = 0; x < w; ++x) {
+          const c = pal[rows[y][x]];
+          if (!c) continue;
+          for (let dy = 0; dy < s; ++dy)
+            for (let dx = 0; dx < s; ++dx) {
+              const i = (((y * s + dy) * w * s) + x * s + dx) * 4;
+              px[i] = c[0]; px[i + 1] = c[1]; px[i + 2] = c[2]; px[i + 3] = c[3];
+            }
+        }
+      n.imageCreate(String(name), w * s, h * s, px, !!o.smooth);
+      return name;
+    },
+    // Imagen a partir de una funcion (x, y) => [r, g, b, a] (0..1). Para degradados, ruido, etc.
+    generate(name, w, h, fn, o) {
+      o = o || {};
+      const px = new Array(w * h * 4);
+      for (let y = 0; y < h; ++y)
+        for (let x = 0; x < w; ++x) {
+          const c = fn(x, y) || [0, 0, 0, 0];
+          const i = (y * w + x) * 4;
+          px[i] = c[0] * 255; px[i + 1] = c[1] * 255; px[i + 2] = c[2] * 255; px[i + 3] = (c[3] === undefined ? 1 : c[3]) * 255;
+        }
+      n.imageCreate(String(name), w, h, px, o.smooth !== false);
+      return name;
+    },
+    size(name) { const s = n.imageSize(String(name)); return { width: s[0], height: s[1] }; },
+  };
+
+  // ---------------------------------------------------------------- Guardado
   let saveData = null;
   const loadData = () => {
     if (saveData === null) {
@@ -185,6 +338,60 @@ const char* kPrelude = R"JS(
     remove(key) { delete loadData()[key]; n.writeSave(JSON.stringify(saveData)); },
   };
 
+  // ---------------------------------------------------------------- Audio
+  const audio = {
+    // play("salto") efecto listo | play("mi_sonido.wav") archivo | play({wave, freq, ...}) a medida
+    play(what, o) {
+      o = o || {};
+      return n.sfx(typeof what === "string" ? what : what, o.volume === undefined ? 1 : o.volume,
+                   o.pitch === undefined ? 1 : o.pitch, o.pan || 0, !!o.loop);
+    },
+    stop(voice) { n.stopSound(voice); },
+    // music({bpm, steps, tracks:[{notes, wave, volume}]}) o music("cancion.wav")
+    music(def, o) { o = o || {}; return n.music(def, o.volume === undefined ? 0.5 : o.volume); },
+    stopMusic() { n.stopMusic(); },
+    volume(v) { n.volume(v); },
+    get presets() { return n.sfxNames(); },
+  };
+
+  // ---------------------------------------------------------------- Particulas
+  const fixOpts = (o) => {
+    o = Object.assign({}, o || {});
+    if (o.position && typeof o.position === "object" && !Array.isArray(o.position)) {
+      const p = o.position;
+      o.position = p.toArray ? p.toArray() : [p.x, p.y, p.z || 0];
+    }
+    if (o.follow !== undefined) o.follow = idOf(o.follow);
+    return o;
+  };
+  class Emitter {
+    constructor(id) { this.id = id; }
+    setPosition(x, y, z) { n.emitterSet(this.id, 0, x, y, z || 0); return this; }
+    start() { n.emitterSet(this.id, 1, true); return this; }
+    stop() { n.emitterSet(this.id, 1, false); return this; }
+    remove() { n.emitterSet(this.id, 2); }
+  }
+  const particles = {
+    // burst({position, count, color, colorEnd, size, sizeEnd, speed, spread, life, gravity, shape, additive, flat})
+    burst(o) { n.burst(fixOpts(o)); },
+    // emitter({...lo mismo, rate, follow: entidad, offset})
+    emitter(o) { return new Emitter(n.emitter(fixOpts(o))); },
+  };
+
+  // ---------------------------------------------------------------- Fisica
+  const physics = {
+    gravity(x, y, z) { n.gravity(x || 0, y === undefined ? -9.8 : y, z || 0); },
+    add(entity, opts) { return entity.addBody(opts); },
+    remove(entity) { n.bodyRemove(idOf(entity)); if (entity.body) entity.body = null; },
+    onCollide(entity, fn) { entity.onCollide(fn); },
+    // Rayo: devuelve {entity, distance} o null.
+    raycast(origin, dir, max) {
+      const r = n.raycast(origin[0], origin[1], origin[2], dir[0], dir[1], dir[2], max || 100);
+      return r ? { entity: registry.get(r[0]) || null, distance: r[1] } : null;
+    },
+  };
+
+  // ---------------------------------------------------------------- Ciclo
   const startCbs = [], updateCbs = [];
   const nioro = {
     version: n.version(),
@@ -199,26 +406,32 @@ const char* kPrelude = R"JS(
 
   g.__nioroStart = () => { for (const f of startCbs) f(); };
   g.__nioroUpdate = (dt) => {
+    // Toques
+    touchesNow = n.touches();
+    touchesNew = touchesNow.filter((t) => !prevIds.has(t.id));
+    prevIds = new Set(touchesNow.map((t) => t.id));
     const down = n.pointer(2) > 0;
+    const px = n.pointer(0), py = n.pointer(1);
+    dPx = pointerWasDown && down ? px - lastPx : 0;
+    dPy = pointerWasDown && down ? py - lastPy : 0;
+    lastPx = px; lastPy = py;
     pointerTapped = down && !pointerWasDown;
     pointerWasDown = down;
+    // Choques de la fisica
+    const c = n.contacts();
+    for (let i = 0; i < c.length; i += 2) {
+      const a = c[i], b = c[i + 1];
+      const ha = collideHandlers.get(a), hb = collideHandlers.get(b);
+      if (ha) for (const f of ha) f(registry.get(b) || null);
+      if (hb) for (const f of hb) f(registry.get(a) || null);
+    }
     for (const f of updateCbs) f(dt);
     for (const k in watchedKeys) watchedKeys[k] = n.key(k);
   };
 
-  g.console = {
-    log: (...a) => n.log(0, a.map(String).join(" ")),
-    info: (...a) => n.log(0, a.map(String).join(" ")),
-    warn: (...a) => n.log(1, a.map(String).join(" ")),
-    error: (...a) => n.log(2, a.map(String).join(" ")),
-  };
-  g.nioro = nioro;
-  g.scene = scene;
-  g.materials = materials;
-  g.input = input;
-  g.ui = ui;
-  g.storage = storage;
-  g.Entity = Entity;
+  const say = (level) => (...a) => n.log(level, a.map((x) => (typeof x === "object" ? JSON.stringify(x) : String(x))).join(" "));
+  g.console = { log: say(0), info: say(0), warn: say(1), error: say(2) };
+  Object.assign(g, { nioro, scene, materials, input, ui, storage, audio, particles, physics, images, Entity });
 })(globalThis);
 )JS";
 
@@ -271,7 +484,11 @@ NATIVE(n_create) {
 }
 
 NATIVE(n_destroy) {
-    engineOf(ctx)->scene().destroy(integer(ctx, ARG(0)));
+    Engine* en = engineOf(ctx);
+    int id = integer(ctx, ARG(0));
+    en->physics().removeEntity(id);
+    en->particles().removeEmittersFollowing(id);
+    en->scene().destroy(id);
     return JS_UNDEFINED;
 }
 
@@ -282,6 +499,8 @@ NATIVE(n_alive) {
 NATIVE(n_clear) {
     (void)argc; (void)argv;
     engineOf(ctx)->scene().clear();
+    engineOf(ctx)->physics().clear();
+    engineOf(ctx)->particles().clear();
     return JS_UNDEFINED;
 }
 
@@ -493,7 +712,8 @@ NATIVE(n_uiText) {
     int align = static_cast<int>(num(ctx, ARG(8), 0));
     engineOf(ctx)->overlay().text(str(ctx, ARG(0)), static_cast<float>(num(ctx, ARG(1))),
                                   static_cast<float>(num(ctx, ARG(2))), static_cast<float>(num(ctx, ARG(3), 24)), c,
-                                  static_cast<TextAlign>(align < 0 || align > 2 ? 0 : align));
+                                  static_cast<TextAlign>(align < 0 || align > 2 ? 0 : align),
+                                  JS_ToBool(ctx, ARG(9)) > 0);
     return JS_UNDEFINED;
 }
 
@@ -507,6 +727,427 @@ NATIVE(n_loadSave) {
 }
 
 NATIVE(n_writeSave) { return JS_NewBool(ctx, engineOf(ctx)->writeSave(str(ctx, ARG(0)))); }
+
+
+// ---------------------------------------------------------------------------
+// Lectura de opciones desde objetos JS
+// ---------------------------------------------------------------------------
+double prop(JSContext* ctx, JSValueConst obj, const char* name, double def) {
+    if (!JS_IsObject(obj)) return def;
+    JSValue v = JS_GetPropertyStr(ctx, obj, name);
+    double d = def;
+    if (!JS_IsUndefined(v) && !JS_IsNull(v)) JS_ToFloat64(ctx, &d, v);
+    JS_FreeValue(ctx, v);
+    return d;
+}
+float propf(JSContext* ctx, JSValueConst obj, const char* name, float def) {
+    return static_cast<float>(prop(ctx, obj, name, def));
+}
+bool has(JSContext* ctx, JSValueConst obj, const char* name) {
+    if (!JS_IsObject(obj)) return false;
+    JSValue v = JS_GetPropertyStr(ctx, obj, name);
+    bool r = !JS_IsUndefined(v) && !JS_IsNull(v);
+    JS_FreeValue(ctx, v);
+    return r;
+}
+bool propBool(JSContext* ctx, JSValueConst obj, const char* name, bool def) {
+    if (!has(ctx, obj, name)) return def;
+    JSValue v = JS_GetPropertyStr(ctx, obj, name);
+    bool b = JS_ToBool(ctx, v) > 0;
+    JS_FreeValue(ctx, v);
+    return b;
+}
+std::string propStr(JSContext* ctx, JSValueConst obj, const char* name, const std::string& def) {
+    if (!has(ctx, obj, name)) return def;
+    JSValue v = JS_GetPropertyStr(ctx, obj, name);
+    std::string s = str(ctx, v);
+    JS_FreeValue(ctx, v);
+    return s;
+}
+Vec3 propVec(JSContext* ctx, JSValueConst obj, const char* name, const Vec3& def) {
+    if (!has(ctx, obj, name)) return def;
+    JSValue v = JS_GetPropertyStr(ctx, obj, name);
+    Vec3 r = def;
+    if (JS_IsNumber(v)) {
+        double d;
+        JS_ToFloat64(ctx, &d, v);
+        r = Vec3(static_cast<float>(d));
+    } else {
+        float* c[3] = {&r.x, &r.y, &r.z};
+        for (uint32_t i = 0; i < 3; ++i) {
+            JSValue e = JS_GetPropertyUint32(ctx, v, i);
+            double d;
+            if (!JS_IsUndefined(e) && JS_ToFloat64(ctx, &d, e) == 0) *c[i] = static_cast<float>(d);
+            JS_FreeValue(ctx, e);
+        }
+    }
+    JS_FreeValue(ctx, v);
+    return r;
+}
+
+int waveFromName(const std::string& w) {
+    if (w == "square" || w == "cuadrada" || w == "0") return 0;
+    if (w == "saw" || w == "sierra" || w == "1") return 1;
+    if (w == "sine" || w == "seno" || w == "2") return 2;
+    if (w == "noise" || w == "ruido" || w == "3") return 3;
+    if (w == "triangle" || w == "triangulo" || w == "triángulo" || w == "4") return 4;
+    return 0;
+}
+
+ParticleShape shapeFromName(const std::string& s) {
+    if (s == "circle" || s == "circulo" || s == "círculo") return ParticleShape::Circle;
+    if (s == "square" || s == "cuadrado") return ParticleShape::Square;
+    if (s == "star" || s == "estrella") return ParticleShape::Star;
+    if (s == "heart" || s == "corazon" || s == "corazón") return ParticleShape::Heart;
+    if (s == "ring" || s == "anillo") return ParticleShape::Ring;
+    return ParticleShape::Soft;
+}
+
+ParticleDesc particleDesc(JSContext* ctx, JSValueConst o) {
+    ParticleDesc d;
+    d.color = propVec(ctx, o, "color", d.color);
+    d.colorEnd = propVec(ctx, o, "colorEnd", d.color);
+    d.alpha = propf(ctx, o, "alpha", 1);
+    d.alphaEnd = propf(ctx, o, "alphaEnd", 0);
+    d.size = propf(ctx, o, "size", 0.15f);
+    d.sizeEnd = propf(ctx, o, "sizeEnd", 0);
+    d.life = propf(ctx, o, "life", 0.8f);
+    d.lifeRandom = propf(ctx, o, "lifeRandom", 0.3f);
+    d.speed = propf(ctx, o, "speed", 3);
+    d.speedRandom = propf(ctx, o, "speedRandom", 0.5f);
+    d.direction = propVec(ctx, o, "direction", d.direction);
+    d.spread = propf(ctx, o, "spread", 1);
+    d.gravity = propVec(ctx, o, "gravity", d.gravity);
+    d.drag = propf(ctx, o, "drag", 0);
+    d.spin = propf(ctx, o, "spin", 0);
+    d.additive = propBool(ctx, o, "additive", true);
+    d.flat2D = propBool(ctx, o, "flat", false);
+    d.shape = shapeFromName(propStr(ctx, o, "shape", "soft"));
+    d.area = propVec(ctx, o, "area", d.area);
+    return d;
+}
+
+SfxParams sfxParams(JSContext* ctx, JSValueConst o) {
+    SfxParams p;
+    std::string base = propStr(ctx, o, "preset", "");
+    if (!base.empty()) sfxPreset(base, p);
+    if (has(ctx, o, "wave")) p.wave = waveFromName(propStr(ctx, o, "wave", "square"));
+    p.frequency = propf(ctx, o, "freq", p.frequency);
+    p.frequencyEnd = propf(ctx, o, "freqEnd", has(ctx, o, "freq") && !has(ctx, o, "freqEnd") ? p.frequency : p.frequencyEnd);
+    p.attack = propf(ctx, o, "attack", p.attack);
+    p.sustain = propf(ctx, o, "sustain", p.sustain);
+    p.release = propf(ctx, o, "release", p.release);
+    p.volume = propf(ctx, o, "volume", p.volume);
+    p.duty = propf(ctx, o, "duty", p.duty);
+    p.vibratoDepth = propf(ctx, o, "vibrato", p.vibratoDepth);
+    p.vibratoSpeed = propf(ctx, o, "vibratoSpeed", p.vibratoSpeed);
+    p.arpeggio = propf(ctx, o, "arpeggio", p.arpeggio);
+    p.lowpass = propf(ctx, o, "lowpass", p.lowpass);
+    p.tremolo = propf(ctx, o, "tremolo", p.tremolo);
+    return p;
+}
+
+std::string jsonKey(JSContext* ctx, JSValueConst o) {
+    JSValue j = JS_JSONStringify(ctx, o, JS_UNDEFINED, JS_UNDEFINED);
+    std::string s = str(ctx, j);
+    JS_FreeValue(ctx, j);
+    return s;
+}
+
+// --- Imagenes ---------------------------------------------------------------
+NATIVE(n_setImage) {
+    Engine* en = engineOf(ctx);
+    Entity* e = en->scene().get(integer(ctx, ARG(0)));
+    if (!e) return JS_NewInt32(ctx, -1);
+    std::string name = str(ctx, ARG(1));
+    e->texture = name.empty() ? -1 : en->loadImage(name, argc > 2 ? JS_ToBool(ctx, ARG(2)) > 0 : true);
+    return JS_NewInt32(ctx, e->texture);
+}
+
+NATIVE(n_imageCreate) {
+    int w = integer(ctx, ARG(1)), h = integer(ctx, ARG(2));
+    if (w <= 0 || h <= 0 || w > 4096 || h > 4096) return JS_NewInt32(ctx, -1);
+    Image img;
+    img.width = w;
+    img.height = h;
+    img.rgba.assign(size_t(w) * h * 4, 0);
+    JSValueConst arr = ARG(3);
+    for (uint32_t i = 0; i < img.rgba.size(); ++i) {
+        JSValue v = JS_GetPropertyUint32(ctx, arr, i);
+        int32_t x = 0;
+        JS_ToInt32(ctx, &x, v);
+        JS_FreeValue(ctx, v);
+        img.rgba[i] = static_cast<uint8_t>(x < 0 ? 0 : (x > 255 ? 255 : x));
+    }
+    return JS_NewInt32(ctx, engineOf(ctx)->addImage(str(ctx, ARG(0)), img, !(JS_ToBool(ctx, ARG(4)) > 0)));
+}
+
+NATIVE(n_imageSize) {
+    Engine* en = engineOf(ctx);
+    int id = en->loadImage(str(ctx, ARG(0)), true);
+    const Texture* t = en->renderer().texture(id);
+    JSValue arr = JS_NewArray(ctx);
+    JS_SetPropertyUint32(ctx, arr, 0, JS_NewInt32(ctx, t ? t->width() : 0));
+    JS_SetPropertyUint32(ctx, arr, 1, JS_NewInt32(ctx, t ? t->height() : 0));
+    return arr;
+}
+
+NATIVE(n_setUV) {
+    Entity* e = engineOf(ctx)->scene().get(integer(ctx, ARG(0)));
+    if (e)
+        for (int i = 0; i < 4; ++i) e->uvRect[i] = static_cast<float>(num(ctx, ARG(i + 1), i < 2 ? 0 : 1));
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_setAlpha) {
+    Entity* e = engineOf(ctx)->scene().get(integer(ctx, ARG(0)));
+    if (e) e->alpha = static_cast<float>(num(ctx, ARG(1), 1));
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_getAlpha) {
+    Entity* e = engineOf(ctx)->scene().get(integer(ctx, ARG(0)));
+    return JS_NewFloat64(ctx, e ? e->alpha : 0);
+}
+
+NATIVE(n_uiImage) {
+    Engine* en = engineOf(ctx);
+    int id = en->loadImage(str(ctx, ARG(0)), argc > 13 ? JS_ToBool(ctx, ARG(13)) > 0 : true);
+    const Texture* t = en->renderer().texture(id);
+    if (!t) return JS_UNDEFINED;
+    Color c{static_cast<float>(num(ctx, ARG(5), 1)), static_cast<float>(num(ctx, ARG(6), 1)),
+            static_cast<float>(num(ctx, ARG(7), 1)), static_cast<float>(num(ctx, ARG(8), 1))};
+    en->overlay().image(t->id(), static_cast<float>(num(ctx, ARG(1))), static_cast<float>(num(ctx, ARG(2))),
+                        static_cast<float>(num(ctx, ARG(3))), static_cast<float>(num(ctx, ARG(4))), c,
+                        static_cast<float>(num(ctx, ARG(9), 0)), static_cast<float>(num(ctx, ARG(10), 0)),
+                        static_cast<float>(num(ctx, ARG(11), 1)), static_cast<float>(num(ctx, ARG(12), 1)));
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_uiCircle) {
+    Color c{static_cast<float>(num(ctx, ARG(3), 1)), static_cast<float>(num(ctx, ARG(4), 1)),
+            static_cast<float>(num(ctx, ARG(5), 1)), static_cast<float>(num(ctx, ARG(6), 1))};
+    engineOf(ctx)->overlay().circle(static_cast<float>(num(ctx, ARG(0))), static_cast<float>(num(ctx, ARG(1))),
+                                    static_cast<float>(num(ctx, ARG(2), 10)), c);
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_touches) {
+    (void)argc; (void)argv;
+    const Input& in = engineOf(ctx)->input();
+    JSValue arr = JS_NewArray(ctx);
+    for (size_t i = 0; i < in.touches.size(); ++i) {
+        JSValue t = JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx, t, "id", JS_NewInt32(ctx, in.touches[i].id));
+        JS_SetPropertyStr(ctx, t, "x", JS_NewFloat64(ctx, in.touches[i].x));
+        JS_SetPropertyStr(ctx, t, "y", JS_NewFloat64(ctx, in.touches[i].y));
+        JS_SetPropertyUint32(ctx, arr, static_cast<uint32_t>(i), t);
+    }
+    return arr;
+}
+
+// --- Audio ------------------------------------------------------------------
+NATIVE(n_sfx) {
+    Engine* en = engineOf(ctx);
+    JSValueConst what = ARG(0);
+    int sound = -1;
+    if (JS_IsString(what)) {
+        std::string name = str(ctx, what);
+        size_t dot = name.rfind('.');
+        if (dot != std::string::npos && (name.substr(dot) == ".wav" || name.substr(dot) == ".WAV")) sound = en->loadSound(name);
+        else sound = en->presetSound(name);
+    } else if (JS_IsObject(what)) {
+        static std::unordered_map<std::string, int> cache;
+        std::string key = jsonKey(ctx, what);
+        auto it = cache.find(key);
+        if (it != cache.end()) sound = it->second;
+        else sound = cache[key] = en->audio().addSound(synthesize(sfxParams(ctx, what)));
+    }
+    if (sound < 0) return JS_NewInt32(ctx, -1);
+    float vol = static_cast<float>(num(ctx, ARG(1), 1));
+    float pitch = static_cast<float>(num(ctx, ARG(2), 1));
+    float pan = static_cast<float>(num(ctx, ARG(3), 0));
+    bool loop = JS_ToBool(ctx, ARG(4)) > 0;
+    return JS_NewInt32(ctx, en->audio().play(sound, vol, pitch, pan, loop));
+}
+
+NATIVE(n_stopSound) {
+    engineOf(ctx)->audio().stop(integer(ctx, ARG(0)));
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_music) {
+    Engine* en = engineOf(ctx);
+    JSValueConst def = ARG(0);
+    float vol = static_cast<float>(num(ctx, ARG(1), 0.5));
+    int sound = -1;
+    if (JS_IsString(def)) {
+        sound = en->loadSound(str(ctx, def));
+    } else if (JS_IsObject(def)) {
+        static std::unordered_map<std::string, int> cache;
+        std::string key = jsonKey(ctx, def);
+        auto it = cache.find(key);
+        if (it != cache.end()) {
+            sound = it->second;
+        } else {
+            std::vector<MusicTrack> tracks;
+            JSValue arr = JS_GetPropertyStr(ctx, def, "tracks");
+            int64_t len = 0;
+            JS_GetLength(ctx, arr, &len);
+            for (int64_t i = 0; i < len; ++i) {
+                JSValue t = JS_GetPropertyUint32(ctx, arr, static_cast<uint32_t>(i));
+                MusicTrack mt;
+                mt.notes = propStr(ctx, t, "notes", "");
+                mt.wave = waveFromName(propStr(ctx, t, "wave", "square"));
+                mt.volume = propf(ctx, t, "volume", 0.25f);
+                mt.duty = propf(ctx, t, "duty", 0.5f);
+                mt.release = propf(ctx, t, "release", 0.05f);
+                mt.octaveShift = static_cast<int>(prop(ctx, t, "octave", 0));
+                tracks.push_back(mt);
+                JS_FreeValue(ctx, t);
+            }
+            JS_FreeValue(ctx, arr);
+            auto samples = renderMusic(tracks, propf(ctx, def, "bpm", 120), static_cast<int>(prop(ctx, def, "steps", 2)));
+            sound = cache[key] = en->audio().addSound(std::move(samples));
+        }
+    }
+    if (sound >= 0) en->audio().playMusic(sound, vol);
+    return JS_NewBool(ctx, sound >= 0);
+}
+
+NATIVE(n_stopMusic) {
+    (void)argc; (void)argv;
+    engineOf(ctx)->audio().stopMusic();
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_volume) {
+    engineOf(ctx)->audio().setMasterVolume(static_cast<float>(num(ctx, ARG(0), 1)));
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_sfxNames) {
+    (void)argc; (void)argv;
+    JSValue arr = JS_NewArray(ctx);
+    auto names = sfxPresetNames();
+    for (size_t i = 0; i < names.size(); ++i)
+        JS_SetPropertyUint32(ctx, arr, static_cast<uint32_t>(i), JS_NewString(ctx, names[i].c_str()));
+    return arr;
+}
+
+// --- Particulas ---------------------------------------------------------------
+NATIVE(n_burst) {
+    JSValueConst o = ARG(0);
+    engineOf(ctx)->particles().burst(particleDesc(ctx, o), propVec(ctx, o, "position", Vec3(0, 0, 0)),
+                                     static_cast<int>(prop(ctx, o, "count", 30)));
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_emitter) {
+    JSValueConst o = ARG(0);
+    int follow = static_cast<int>(prop(ctx, o, "follow", -1));
+    Vec3 pos = propVec(ctx, o, follow >= 0 ? "offset" : "position", Vec3(0, 0, 0));
+    return JS_NewInt32(ctx, engineOf(ctx)->particles().addEmitter(particleDesc(ctx, o), pos,
+                                                                  propf(ctx, o, "rate", 20), follow));
+}
+
+NATIVE(n_emitterSet) {
+    ParticleSystem& ps = engineOf(ctx)->particles();
+    int id = integer(ctx, ARG(0));
+    int what = integer(ctx, ARG(1));
+    if (what == 0) ps.setEmitterPosition(id, Vec3(static_cast<float>(num(ctx, ARG(2))), static_cast<float>(num(ctx, ARG(3))),
+                                                  static_cast<float>(num(ctx, ARG(4)))));
+    else if (what == 1) ps.setEmitterActive(id, JS_ToBool(ctx, ARG(2)) > 0);
+    else if (what == 2) ps.removeEmitter(id);
+    return JS_UNDEFINED;
+}
+
+// --- Fisica -----------------------------------------------------------------
+NATIVE(n_bodyAdd) {
+    JSValueConst o = ARG(1);
+    BodyDesc d;
+    std::string shape = propStr(ctx, o, "shape", "auto");
+    d.shape = (shape == "sphere" || shape == "esfera") ? BodyShape::Sphere
+            : (shape == "box" || shape == "caja") ? BodyShape::Box : BodyShape::Auto;
+    d.mass = propBool(ctx, o, "static", false) ? 0.0f : propf(ctx, o, "mass", 1);
+    d.bounce = propf(ctx, o, "bounce", 0);
+    d.friction = propf(ctx, o, "friction", 0.4f);
+    d.trigger = propBool(ctx, o, "trigger", false);
+    d.kinematic = propBool(ctx, o, "kinematic", false);
+    d.gravityScale = propf(ctx, o, "gravityScale", 1);
+    d.size = propVec(ctx, o, "size", Vec3(0, 0, 0));
+    d.offset = propVec(ctx, o, "offset", Vec3(0, 0, 0));
+    d.lockZ = propBool(ctx, o, "lockZ", false);
+    return JS_NewInt32(ctx, engineOf(ctx)->physics().add(integer(ctx, ARG(0)), d));
+}
+
+NATIVE(n_bodyRemove) {
+    engineOf(ctx)->physics().removeEntity(integer(ctx, ARG(0)));
+    return JS_UNDEFINED;
+}
+
+Body* bodyOf(JSContext* ctx, JSValueConst ent) {
+    PhysicsWorld& w = engineOf(ctx)->physics();
+    return w.body(w.bodyOfEntity(integer(ctx, ent)));
+}
+
+NATIVE(n_bodyGet) {
+    Body* b = bodyOf(ctx, ARG(0));
+    int what = integer(ctx, ARG(1));
+    if (!b) return JS_NewFloat64(ctx, 0);
+    switch (what) {
+        case 0: return JS_NewFloat64(ctx, b->velocity.x);
+        case 1: return JS_NewFloat64(ctx, b->velocity.y);
+        case 2: return JS_NewFloat64(ctx, b->velocity.z);
+        case 3: return JS_NewBool(ctx, b->onGround);
+        default: return JS_NewFloat64(ctx, 0);
+    }
+}
+
+NATIVE(n_bodySet) {
+    Body* b = bodyOf(ctx, ARG(0));
+    if (!b) return JS_UNDEFINED;
+    int what = integer(ctx, ARG(1));
+    float v = static_cast<float>(num(ctx, ARG(2)));
+    if (what == 0) b->velocity.x = v;
+    else if (what == 1) b->velocity.y = v;
+    else if (what == 2) b->velocity.z = v;
+    else if (what == 4) b->velocity = Vec3(v, static_cast<float>(num(ctx, ARG(3))), static_cast<float>(num(ctx, ARG(4))));
+    else if (what == 5) b->velocity += Vec3(v, static_cast<float>(num(ctx, ARG(3))), static_cast<float>(num(ctx, ARG(4)))) *
+                                       (b->desc.mass > 0 ? 1.0f / b->desc.mass : 0.0f);
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_gravity) {
+    engineOf(ctx)->physics().gravity = Vec3(static_cast<float>(num(ctx, ARG(0))), static_cast<float>(num(ctx, ARG(1), -9.8)),
+                                            static_cast<float>(num(ctx, ARG(2))));
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_contacts) {
+    (void)argc; (void)argv;
+    const auto& c = engineOf(ctx)->physics().contacts();
+    JSValue arr = JS_NewArray(ctx);
+    uint32_t k = 0;
+    for (const auto& p : c) {
+        JS_SetPropertyUint32(ctx, arr, k++, JS_NewInt32(ctx, p.first));
+        JS_SetPropertyUint32(ctx, arr, k++, JS_NewInt32(ctx, p.second));
+    }
+    return arr;
+}
+
+NATIVE(n_raycast) {
+    Engine* en = engineOf(ctx);
+    Vec3 o(static_cast<float>(num(ctx, ARG(0))), static_cast<float>(num(ctx, ARG(1))), static_cast<float>(num(ctx, ARG(2))));
+    Vec3 d(static_cast<float>(num(ctx, ARG(3))), static_cast<float>(num(ctx, ARG(4))), static_cast<float>(num(ctx, ARG(5))));
+    float dist = 0;
+    int hit = en->physics().raycast(en->scene(), o, d, static_cast<float>(num(ctx, ARG(6), 100)), dist);
+    if (hit < 0) return JS_NULL;
+    JSValue arr = JS_NewArray(ctx);
+    JS_SetPropertyUint32(ctx, arr, 0, JS_NewInt32(ctx, hit));
+    JS_SetPropertyUint32(ctx, arr, 1, JS_NewFloat64(ctx, dist));
+    return arr;
+}
 
 NATIVE(n_quit) {
     (void)argc; (void)argv;
@@ -549,6 +1190,31 @@ const NativeFn kNatives[] = {
     {"screen", n_screen, 1},
     {"quit", n_quit, 0},
     {"setArc", n_setArc, 2},
+    {"setImage", n_setImage, 3},
+    {"imageSize", n_imageSize, 1},
+    {"imageCreate", n_imageCreate, 5},
+    {"setUV", n_setUV, 5},
+    {"setAlpha", n_setAlpha, 2},
+    {"getAlpha", n_getAlpha, 1},
+    {"uiImage", n_uiImage, 14},
+    {"uiCircle", n_uiCircle, 7},
+    {"touches", n_touches, 0},
+    {"sfx", n_sfx, 5},
+    {"stopSound", n_stopSound, 1},
+    {"music", n_music, 2},
+    {"stopMusic", n_stopMusic, 0},
+    {"volume", n_volume, 1},
+    {"sfxNames", n_sfxNames, 0},
+    {"burst", n_burst, 1},
+    {"emitter", n_emitter, 1},
+    {"emitterSet", n_emitterSet, 5},
+    {"bodyAdd", n_bodyAdd, 2},
+    {"bodyRemove", n_bodyRemove, 1},
+    {"bodyGet", n_bodyGet, 2},
+    {"bodySet", n_bodySet, 5},
+    {"gravity", n_gravity, 3},
+    {"contacts", n_contacts, 0},
+    {"raycast", n_raycast, 7},
     {"setUnlit", n_setUnlit, 2},
     {"getUnlit", n_getUnlit, 1},
     {"background", n_background, 3},

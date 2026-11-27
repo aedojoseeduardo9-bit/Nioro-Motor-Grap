@@ -27,6 +27,9 @@ struct Entity {
     Vec3 tint{1, 1, 1};  // multiplica el color del material
     float arcDegrees = 90.0f;  // solo para MeshType::Arc
     bool unlit = false;        // colores puros sin luz (ideal para 2D)
+    int texture = -1;          // imagen (id de Renderer::loadTexture) o -1
+    float alpha = 1.0f;        // opacidad 0..1
+    float uvRect[4] = {0, 0, 1, 1};  // parte de la imagen: x, y, ancho, alto (0..1)
 };
 
 struct Camera {

@@ -134,8 +134,13 @@ void onAppCmd(android_app* app, int32_t cmd) {
         case APP_CMD_LOST_FOCUS:
             if (a.engine) {
                 a.engine->input().pointerDown = false;
+                a.engine->input().touches.clear();
                 a.engine->input().keysDown.clear();
+                a.engine->audio().setMuted(true);  // silencio en segundo plano
             }
+            break;
+        case APP_CMD_GAINED_FOCUS:
+            if (a.engine) a.engine->audio().setMuted(false);
             break;
         default:
             break;
@@ -164,14 +169,25 @@ int32_t onInput(android_app* app, AInputEvent* event) {
     nioro::Input& in = a.engine->input();
 
     if (AInputEvent_getType(event) == AINPUT_EVENT_TYPE_MOTION) {
-        int32_t action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
+        int32_t raw = AMotionEvent_getAction(event);
+        int32_t action = raw & AMOTION_EVENT_ACTION_MASK;
+        size_t liftedIndex = (raw & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
         in.pointerX = AMotionEvent_getX(event, 0);
         in.pointerY = AMotionEvent_getY(event, 0);
-        if (action == AMOTION_EVENT_ACTION_DOWN || action == AMOTION_EVENT_ACTION_POINTER_DOWN ||
-            action == AMOTION_EVENT_ACTION_MOVE) {
-            in.pointerDown = true;
-        } else if (action == AMOTION_EVENT_ACTION_UP || action == AMOTION_EVENT_ACTION_CANCEL) {
-            in.pointerDown = false;
+        // Todos los dedos que siguen en pantalla.
+        in.touches.clear();
+        if (action != AMOTION_EVENT_ACTION_UP && action != AMOTION_EVENT_ACTION_CANCEL) {
+            size_t count = AMotionEvent_getPointerCount(event);
+            for (size_t i = 0; i < count; ++i) {
+                if (action == AMOTION_EVENT_ACTION_POINTER_UP && i == liftedIndex) continue;
+                in.touches.push_back({AMotionEvent_getPointerId(event, i), AMotionEvent_getX(event, i),
+                                      AMotionEvent_getY(event, i)});
+            }
+        }
+        in.pointerDown = !in.touches.empty();
+        if (!in.touches.empty()) {
+            in.pointerX = in.touches[0].x;
+            in.pointerY = in.touches[0].y;
         }
         return 1;
     }

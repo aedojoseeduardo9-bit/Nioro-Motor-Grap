@@ -17,41 +17,46 @@ que ya existen en este GitHub, e ir añadiendo a la biblioteca lo que cada juego
 | Formas planas: discos, anillos de colores, barras | ✅ `disc`, `arc`, `quad` |
 | Cámara 2D que sigue a la pelota | ✅ `scene.camera.set2D` |
 | Colores puros y fondo liso | ✅ `unlit`, `environment.background` |
-| Puntos, menús y botones | ✅ `ui.text`, `ui.button` (fuente de píxeles) |
+| Puntos, menús y botones | ✅ `ui.text`, `ui.button` |
 | Récord y progreso | ✅ `storage` |
 | Toque / tecla en el frame exacto | ✅ `input.tapped`, `input.keyPressed` |
-| Sonido y música | ⏳ pendiente |
-| Partículas (explosión al morir, estelas) | ⏳ pendiente |
-| Fuente bonita con tildes | ⏳ pendiente |
+| Sonido y música | ✅ `audio.play`, `audio.music` |
+| Partículas (explosión al morir, estelas) | ✅ `particles.burst`, `particles.emitter` |
+| Fuente con tildes | ✅ fuente propia |
 | Editor de niveles y archivos de niveles | ⏳ pendiente |
 | Multijugador por Wi-Fi | ⏳ pendiente |
 
-Ejemplo que ya funciona: [`examples/pelota-colores`](../examples/pelota-colores/main.js).
+Ejemplo: [`examples/pelota-colores`](../examples/pelota-colores/main.js).
 
 ### Estilo Star Nova (3D de aventura)
 | Necesita | Estado |
 |---|---|
 | Escena 3D, cámara, luz, cielo, niebla, materiales PBR | ✅ |
 | Personaje con modelo 3D y animaciones (glTF) | ⏳ fase 2 |
-| Sombras | ⏳ fase 2 |
-| Física y colisiones (saltar, caminar sobre islas) | ⏳ fase 3 |
-| Joystick táctil en pantalla | ⏳ fase 3 |
-| Sonido, música, diálogos | ⏳ fase 3 |
+| Sombras | ⏳ siguiente |
+| Física y colisiones (saltar, caminar sobre islas) | ✅ `physics`, `body` |
+| Joystick táctil en pantalla | ✅ `ui.joystick` |
+| Sonido, música | ✅ (diálogos con `ui.text`) |
 | Mundos grandes (cargar y descargar zonas) | ⏳ fase 4 |
+
+Ejemplo: [`examples/aventura-3d`](../examples/aventura-3d/main.js).
 
 ### Estilo Pocket Pip (mascota virtual 2D)
 | Necesita | Estado |
 |---|---|
-| Interfaz con botones y textos | ✅ básica |
+| Interfaz con botones, textos e imágenes | ✅ |
 | Guardar el estado de la mascota | ✅ `storage` |
-| Imágenes / sprites (PNG) y animaciones 2D | ⏳ pendiente |
-| Arrastrar objetos con el dedo | ⏳ pendiente |
-| Sonidos | ⏳ pendiente |
-| Notificaciones y tiempo real (hambre que baja con las horas) | ⏳ pendiente |
+| Imágenes / sprites (PNG) y animaciones 2D | ✅ `sprite`, `setFrame`, `images.draw` |
+| Arrastrar objetos con el dedo | ✅ `input.drag`, `input.touches` |
+| Sonidos | ✅ (`comer`, `beso`, `burbuja`, `dormir`...) |
+| Tiempo real (hambre que baja con las horas) | ✅ `Date.now()` + `storage` (notificaciones ⏳) |
+
+Ejemplo: [`examples/mascota`](../examples/mascota/main.js).
 
 ## Sobre el código y los recursos de los juegos
 
-Los ejemplos del motor están **escritos desde cero** en JavaScript; no se copió código ni
-archivos de los juegos. **Color Flow es un repositorio privado** y este motor es
+Los ejemplos del motor están **escritos desde cero** en JavaScript, imitando cómo se juega
+cada juego; no se copió código ni archivos. Los dibujos (pixel art), sonidos y música también
+están creados desde cero con el propio motor. **Color Flow es un repositorio privado** y este motor es
 **público**, así que no se copia nada de él (niveles, sonidos, imágenes) sin permiso
 explícito del dueño.

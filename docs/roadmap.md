@@ -16,6 +16,15 @@
 - [x] Guardar datos (`storage`)
 - [x] Ejemplo `pelota-colores`
 
+## Fase 1.6 — Todo desde cero ✅ (v0.3)
+- [x] Fuente propia con tildes y ñ
+- [x] Lector PNG y descompresor DEFLATE propios; sprites e imágenes en código
+- [x] Audio propio: mezclador, sintetizador, música con notas, WAV; ALSA (Linux) y OpenSL ES (Android)
+- [x] Partículas con formas (estrella, corazón, anillo...)
+- [x] Física: esferas y cajas, rebotes, fricción, suelo, triggers, rayos, plataformas cinemáticas
+- [x] Multitáctil, arrastrar y joystick táctil
+- [x] Ejemplos `mascota` y `aventura-3d`
+
 ## Fase 2 — Render avanzado
 - [ ] Sombras (shadow mapping) y varias luces (puntuales, focos)
 - [ ] Carga de modelos glTF 2.0 y texturas PNG/JPG/KTX2
@@ -25,11 +34,11 @@
 - [ ] Backend Vulkan
 
 ## Fase 3 — Motor de juego
-- [ ] Física (colisiones, gravedad, cuerpos rígidos)
-- [ ] Audio (efectos y música)
-- [ ] Texto y UI nativa en pantalla (botones, menús, marcadores)
-- [ ] Sistema 2D (sprites, tilemaps) para juegos 2D y apps
-- [ ] Guardar partida / preferencias
+- [x] Física (colisiones, gravedad, cuerpos rígidos)
+- [x] Audio (efectos y música)
+- [x] Texto y UI nativa en pantalla (botones, menús, marcadores)
+- [x] Sprites 2D (tilemaps pendiente)
+- [x] Guardar partida / preferencias
 - [ ] Módulos JS (`import`) y recarga en caliente
 
 ## Fase 4 — Biblioteca

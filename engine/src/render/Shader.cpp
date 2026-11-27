@@ -40,6 +40,7 @@ bool Shader::compile(const std::string& vertexSrc, const std::string& fragmentSr
     glAttachShader(program_, fs);
     glBindAttribLocation(program_, 0, "aPosition");
     glBindAttribLocation(program_, 1, "aNormal");
+    glBindAttribLocation(program_, 2, "aUV");
     glLinkProgram(program_);
     glDeleteShader(vs);
     glDeleteShader(fs);

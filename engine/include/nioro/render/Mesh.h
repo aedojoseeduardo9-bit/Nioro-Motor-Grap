@@ -12,6 +12,7 @@ namespace nioro {
 struct Vertex {
     Vec3 position;
     Vec3 normal;
+    float u = 0, v = 0;  // coordenadas de textura
 };
 
 struct MeshData {

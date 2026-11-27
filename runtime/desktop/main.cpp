@@ -48,13 +48,21 @@ void onKey(GLFWwindow* w, int key, int, int action, int) {
 
 void onMouseButton(GLFWwindow* w, int button, int action, int) {
     auto* engine = static_cast<nioro::Engine*>(glfwGetWindowUserPointer(w));
-    if (button == GLFW_MOUSE_BUTTON_LEFT) engine->input().pointerDown = action == GLFW_PRESS;
+    if (button != GLFW_MOUSE_BUTTON_LEFT) return;
+    nioro::Input& in = engine->input();
+    in.pointerDown = action == GLFW_PRESS;
+    in.touches.clear();
+    if (in.pointerDown) in.touches.push_back({0, in.pointerX, in.pointerY});
 }
 
 void onCursor(GLFWwindow* w, double x, double y) {
     auto* engine = static_cast<nioro::Engine*>(glfwGetWindowUserPointer(w));
     engine->input().pointerX = static_cast<float>(x);
     engine->input().pointerY = static_cast<float>(y);
+    for (auto& t : engine->input().touches) {
+        t.x = static_cast<float>(x);
+        t.y = static_cast<float>(y);
+    }
 }
 
 // Carpeta de partidas guardadas: ~/.nioro (o %APPDATA%\\Nioro en Windows).
