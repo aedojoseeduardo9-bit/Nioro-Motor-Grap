@@ -60,6 +60,8 @@ const char* kPrelude = R"JS(
     get visible() { return n.getVisible(this.id); }
     set visible(v) { n.setVisible(this.id, !!v); }
     get alive() { return n.alive(this.id); }
+    get unlit() { return n.getUnlit(this.id); }
+    set unlit(v) { n.setUnlit(this.id, !!v); }
     destroy() { n.destroy(this.id); }
     distanceTo(o) {
       const dx = this.position.x - o.position.x, dy = this.position.y - o.position.y,
@@ -84,6 +86,8 @@ const char* kPrelude = R"JS(
       }
       if (opts.color) e.setColor(...opts.color);
       if (opts.material !== undefined) e.setMaterial(opts.material);
+      if (opts.angle !== undefined) n.setArc(id, opts.angle);
+      if (opts.unlit) n.setUnlit(id, true);
       return e;
     },
     clear() { n.clear(); },
@@ -91,8 +95,11 @@ const char* kPrelude = R"JS(
     camera: {
       set(position, target, fov) {
         const p = arr3(position, [0, 2, 6]), t = arr3(target, [0, 0, 0]);
+        n.camera3D();
         n.camera(p[0], p[1], p[2], t[0], t[1], t[2], fov === undefined ? -1 : fov);
       },
+      // Camara 2D: mira al plano XY. height = unidades visibles en vertical.
+      set2D(x, y, height) { n.camera2D(x || 0, y || 0, height || 10); },
     },
     light: {
       set(direction, color, intensity) {
@@ -106,6 +113,8 @@ const char* kPrelude = R"JS(
               ...arr3(ground, [0.25, 0.23, 0.21]));
       },
       fog(density) { n.env(0, density); },
+      // Fondo de un color [r,g,b] (0..1). Sin argumentos vuelve al cielo.
+      background(c) { if (c) n.background(c[0], c[1], c[2]); else n.background(); },
       ambient(v) { n.env(1, v); },
       exposure(v) { n.env(2, v); },
     },
@@ -119,9 +128,61 @@ const char* kPrelude = R"JS(
     random() { return Math.floor(Math.random() * n.materialCount()); },
   };
 
+  const watchedKeys = {};
+  let pointerWasDown = false, pointerTapped = false;
   const input = {
     key(name) { return n.key(String(name)); },
+    // true solo en el frame en que se pulsa la tecla.
+    keyPressed(name) {
+      name = String(name);
+      if (!(name in watchedKeys)) watchedKeys[name] = n.key(name);
+      return n.key(name) && !watchedKeys[name];
+    },
     get pointer() { return { x: n.pointer(0), y: n.pointer(1), down: n.pointer(2) > 0 }; },
+    // true solo en el frame en que se toca la pantalla / se hace clic.
+    get tapped() { return pointerTapped; },
+  };
+
+  const toColor = (c) => {
+    c = c || [1, 1, 1, 1];
+    return [c[0], c[1], c[2], c[3] === undefined ? 1 : c[3]];
+  };
+  const ALIGN = { left: 0, center: 1, right: 2 };
+  const ui = {
+    text(t, x, y, o) {
+      o = o || {};
+      const c = toColor(o.color);
+      n.uiText(String(t), x, y, o.size || 24, c[0], c[1], c[2], c[3], ALIGN[o.align] || 0);
+    },
+    rect(x, y, w, h, color) {
+      const c = toColor(color);
+      n.uiRect(x, y, w, h, c[0], c[1], c[2], c[3]);
+    },
+    textWidth(t, size) { return n.uiTextWidth(String(t), size || 24); },
+    // Boton: lo dibuja y devuelve true si lo tocaron en este frame.
+    button(t, x, y, w, h, o) {
+      o = o || {};
+      const p = input.pointer;
+      const over = p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h;
+      const bg = toColor(o.background || [1, 1, 1, 0.15]);
+      ui.rect(x, y, w, h, over && p.down ? [bg[0], bg[1], bg[2], Math.min(1, bg[3] + 0.2)] : bg);
+      const size = o.size || h * 0.45;
+      ui.text(t, x + w / 2, y + (h - size) / 2, { size, color: o.color, align: "center" });
+      return over && pointerTapped;
+    },
+  };
+
+  let saveData = null;
+  const loadData = () => {
+    if (saveData === null) {
+      try { saveData = JSON.parse(n.loadSave() || "{}") || {}; } catch (e) { saveData = {}; }
+    }
+    return saveData;
+  };
+  const storage = {
+    get(key, def) { const d = loadData(); return key in d ? d[key] : def; },
+    set(key, value) { loadData()[key] = value; n.writeSave(JSON.stringify(saveData)); },
+    remove(key) { delete loadData()[key]; n.writeSave(JSON.stringify(saveData)); },
   };
 
   const startCbs = [], updateCbs = [];
@@ -137,7 +198,13 @@ const char* kPrelude = R"JS(
   };
 
   g.__nioroStart = () => { for (const f of startCbs) f(); };
-  g.__nioroUpdate = (dt) => { for (const f of updateCbs) f(dt); };
+  g.__nioroUpdate = (dt) => {
+    const down = n.pointer(2) > 0;
+    pointerTapped = down && !pointerWasDown;
+    pointerWasDown = down;
+    for (const f of updateCbs) f(dt);
+    for (const k in watchedKeys) watchedKeys[k] = n.key(k);
+  };
 
   g.console = {
     log: (...a) => n.log(0, a.map(String).join(" ")),
@@ -149,6 +216,8 @@ const char* kPrelude = R"JS(
   g.scene = scene;
   g.materials = materials;
   g.input = input;
+  g.ui = ui;
+  g.storage = storage;
   g.Entity = Entity;
 })(globalThis);
 )JS";
@@ -365,6 +434,80 @@ NATIVE(n_screen) {
     return JS_NewInt32(ctx, integer(ctx, ARG(0)) == 0 ? e->width() : e->height());
 }
 
+NATIVE(n_setUnlit) {
+    Entity* e = engineOf(ctx)->scene().get(integer(ctx, ARG(0)));
+    if (e) e->unlit = JS_ToBool(ctx, ARG(1));
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_getUnlit) {
+    Entity* e = engineOf(ctx)->scene().get(integer(ctx, ARG(0)));
+    return JS_NewBool(ctx, e && e->unlit);
+}
+
+NATIVE(n_background) {
+    Environment& env = engineOf(ctx)->scene().environment;
+    if (JS_IsUndefined(ARG(0))) {
+        env.solidBackground = false;
+    } else {
+        env.solidBackground = true;
+        env.background = Vec3(static_cast<float>(num(ctx, ARG(0))), static_cast<float>(num(ctx, ARG(1))),
+                              static_cast<float>(num(ctx, ARG(2))));
+    }
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_setArc) {
+    Entity* e = engineOf(ctx)->scene().get(integer(ctx, ARG(0)));
+    if (e) e->arcDegrees = static_cast<float>(num(ctx, ARG(1), 90));
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_camera2D) {
+    Camera& c = engineOf(ctx)->scene().camera;
+    float x = static_cast<float>(num(ctx, ARG(0))), y = static_cast<float>(num(ctx, ARG(1)));
+    c.orthographic = true;
+    c.orthoHeight = static_cast<float>(num(ctx, ARG(2), 10));
+    c.position = Vec3(x, y, 50);
+    c.target = Vec3(x, y, 0);
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_camera3D) {
+    (void)argc; (void)argv;
+    engineOf(ctx)->scene().camera.orthographic = false;
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_uiRect) {
+    Color c{static_cast<float>(num(ctx, ARG(4), 1)), static_cast<float>(num(ctx, ARG(5), 1)),
+            static_cast<float>(num(ctx, ARG(6), 1)), static_cast<float>(num(ctx, ARG(7), 1))};
+    engineOf(ctx)->overlay().rect(static_cast<float>(num(ctx, ARG(0))), static_cast<float>(num(ctx, ARG(1))),
+                                  static_cast<float>(num(ctx, ARG(2))), static_cast<float>(num(ctx, ARG(3))), c);
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_uiText) {
+    Color c{static_cast<float>(num(ctx, ARG(4), 1)), static_cast<float>(num(ctx, ARG(5), 1)),
+            static_cast<float>(num(ctx, ARG(6), 1)), static_cast<float>(num(ctx, ARG(7), 1))};
+    int align = static_cast<int>(num(ctx, ARG(8), 0));
+    engineOf(ctx)->overlay().text(str(ctx, ARG(0)), static_cast<float>(num(ctx, ARG(1))),
+                                  static_cast<float>(num(ctx, ARG(2))), static_cast<float>(num(ctx, ARG(3), 24)), c,
+                                  static_cast<TextAlign>(align < 0 || align > 2 ? 0 : align));
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_uiTextWidth) {
+    return JS_NewFloat64(ctx, engineOf(ctx)->overlay().textWidth(str(ctx, ARG(0)), static_cast<float>(num(ctx, ARG(1), 24))));
+}
+
+NATIVE(n_loadSave) {
+    (void)argc; (void)argv;
+    return JS_NewString(ctx, engineOf(ctx)->loadSave().c_str());
+}
+
+NATIVE(n_writeSave) { return JS_NewBool(ctx, engineOf(ctx)->writeSave(str(ctx, ARG(0)))); }
+
 NATIVE(n_quit) {
     (void)argc; (void)argv;
     engineOf(ctx)->requestQuit();
@@ -405,6 +548,17 @@ const NativeFn kNatives[] = {
     {"time", n_time, 0},
     {"screen", n_screen, 1},
     {"quit", n_quit, 0},
+    {"setArc", n_setArc, 2},
+    {"setUnlit", n_setUnlit, 2},
+    {"getUnlit", n_getUnlit, 1},
+    {"background", n_background, 3},
+    {"camera2D", n_camera2D, 3},
+    {"camera3D", n_camera3D, 0},
+    {"uiRect", n_uiRect, 8},
+    {"uiText", n_uiText, 9},
+    {"uiTextWidth", n_uiTextWidth, 2},
+    {"loadSave", n_loadSave, 0},
+    {"writeSave", n_writeSave, 1},
 };
 
 }  // namespace

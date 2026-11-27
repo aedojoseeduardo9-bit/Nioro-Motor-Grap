@@ -38,12 +38,14 @@ public:
 
 private:
     const Material& material(const MaterialLibrary& lib, uint32_t id);
+    const Mesh* meshFor(const Entity& e);
 
     Shader pbr_;
     Shader sky_;
     GLuint skyVao_ = 0;
     std::array<std::unique_ptr<Mesh>, static_cast<size_t>(MeshType::Count)> meshes_;
     std::unordered_map<uint32_t, Material> materialCache_;
+    std::unordered_map<int, std::unique_ptr<Mesh>> arcMeshes_;  // por grados
     int width_ = 1, height_ = 1;
     RenderStats stats_;
 };

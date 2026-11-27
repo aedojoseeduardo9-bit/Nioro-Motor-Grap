@@ -1,5 +1,9 @@
 #include "nioro/Engine.h"
 
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+
 #include "nioro/core/FileSystem.h"
 #include "nioro/core/Log.h"
 #include "nioro/render/Image.h"
@@ -16,6 +20,10 @@ bool Engine::init(int width, int height) {
         return false;
     }
     renderer_.resize(width, height);
+    if (!overlay_.init()) {
+        NIORO_ERROR("No se pudo iniciar la interfaz 2D");
+        return false;
+    }
     if (!scripts_.init(*this)) {
         NIORO_ERROR("No se pudo iniciar JavaScript");
         return false;
@@ -52,10 +60,46 @@ void Engine::update(double dt) {
         scripts_.start();
     }
     time_ += dt;
+    overlay_.clear();
     scripts_.update(dt);
 }
 
-void Engine::render() { renderer_.render(scene_, materials_); }
+void Engine::render() {
+    renderer_.render(scene_, materials_);
+    overlay_.render(renderer_.width(), renderer_.height());
+}
+
+namespace {
+std::string saveName(const std::string& gameDir) {
+    std::string d = gameDir;
+    while (!d.empty() && (d.back() == '/' || d.back() == '\\')) d.pop_back();
+    size_t p = d.find_last_of("/\\");
+    std::string name = p == std::string::npos ? d : d.substr(p + 1);
+    return (name.empty() ? std::string("juego") : name) + ".json";
+}
+}  // namespace
+
+std::string Engine::loadSave() const {
+    if (saveDir_.empty()) return "{}";
+    std::ifstream in(fs::join(saveDir_, saveName(gameDir_)), std::ios::binary);
+    if (!in) return "{}";
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+bool Engine::writeSave(const std::string& json) const {
+    if (saveDir_.empty()) return false;
+    std::string path = fs::join(saveDir_, saveName(gameDir_));
+    std::string tmp = path + ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) return false;
+        out << json;
+    }
+    std::remove(path.c_str());
+    return std::rename(tmp.c_str(), path.c_str()) == 0;
+}
 
 bool Engine::screenshot(const std::string& pngPath) {
     auto px = renderer_.readPixels();

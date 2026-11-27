@@ -9,10 +9,11 @@
 
 namespace nioro {
 
-enum class MeshType : int { Cube = 0, Sphere, Plane, Cylinder, Cone, Torus, Ring, Count };
+enum class MeshType : int { Cube = 0, Sphere, Plane, Cylinder, Cone, Torus, Ring, Quad, Disc, Arc, Count };
 
 // "cube", "sphere", "plane", "cylinder", "cone", "torus", "ring" (tambien en
 // espanol: "cubo", "esfera", "plano", "cilindro", "cono", "toro", "aro").
+// Formas planas 2D: "quad"/"cuadro", "disc"/"disco", "arc"/"arco".
 bool meshTypeFromName(const std::string& name, MeshType& out);
 
 struct Entity {
@@ -24,12 +25,16 @@ struct Entity {
     Vec3 scale{1, 1, 1};
     uint32_t material = 0;
     Vec3 tint{1, 1, 1};  // multiplica el color del material
+    float arcDegrees = 90.0f;  // solo para MeshType::Arc
+    bool unlit = false;        // colores puros sin luz (ideal para 2D)
 };
 
 struct Camera {
     Vec3 position{0, 2, 6};
     Vec3 target{0, 0, 0};
     float fovDegrees = 60.0f;
+    bool orthographic = false;   // camara 2D
+    float orthoHeight = 10.0f;   // unidades visibles en vertical (modo 2D)
     float zNear = 0.1f, zFar = 500.0f;
 };
 
@@ -46,6 +51,8 @@ struct Environment {
     float ambient = 0.7f;
     float fogDensity = 0.0f;
     float exposure = 1.0f;
+    bool solidBackground = false;          // fondo de un solo color (2D)
+    Vec3 background{0.08f, 0.07f, 0.12f};  // sRGB
 };
 
 class Scene {

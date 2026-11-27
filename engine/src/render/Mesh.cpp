@@ -1,5 +1,6 @@
 #include "nioro/render/Mesh.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 
@@ -144,6 +145,46 @@ MeshData torus(float radius, float tube, int segments, int sides) {
             uint32_t a = i * row + j, b = a + 1, c = a + row, e = c + 1;
             d.indices.insert(d.indices.end(), {a, b, c, b, e, c});
         }
+    return d;
+}
+
+MeshData quad(float size) {
+    MeshData d;
+    float h = size * 0.5f;
+    Vec3 n(0, 0, 1);
+    d.vertices = {{{-h, -h, 0}, n}, {{h, -h, 0}, n}, {{h, h, 0}, n}, {{-h, h, 0}, n}};
+    d.indices = {0, 1, 2, 0, 2, 3};
+    return d;
+}
+
+MeshData disc(float radius, int segments) {
+    MeshData d;
+    Vec3 n(0, 0, 1);
+    d.vertices.push_back({{0, 0, 0}, n});
+    for (int s = 0; s <= segments; ++s) {
+        float t = 2.0f * kPi * s / segments;
+        d.vertices.push_back({{std::cos(t) * radius, std::sin(t) * radius, 0}, n});
+    }
+    for (int s = 0; s < segments; ++s) d.indices.insert(d.indices.end(), {0u, uint32_t(s + 1), uint32_t(s + 2)});
+    return d;
+}
+
+MeshData arc(float angleDegrees, float thickness, int segments) {
+    MeshData d;
+    Vec3 n(0, 0, 1);
+    float outer = 0.5f, inner = 0.5f * (1.0f - thickness);
+    if (segments <= 0) segments = std::max(4, int(angleDegrees / 3.0f));
+    float total = angleDegrees * kPi / 180.0f;
+    for (int s = 0; s <= segments; ++s) {
+        float t = total * s / segments;
+        float c = std::cos(t), sn = std::sin(t);
+        d.vertices.push_back({{c * inner, sn * inner, 0}, n});
+        d.vertices.push_back({{c * outer, sn * outer, 0}, n});
+    }
+    for (int s = 0; s < segments; ++s) {
+        uint32_t a = s * 2, b = a + 1, c = a + 2, e = a + 3;
+        d.indices.insert(d.indices.end(), {a, b, e, a, e, c});
+    }
     return d;
 }
 

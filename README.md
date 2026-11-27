@@ -10,6 +10,10 @@ con OpenGL ES 3.0 y exportación directa a **APK de Android**.
 |---|---|
 | ![Hola Cubo](docs/hola-cubo.png) | ![Esquiva](docs/esquiva.png) |
 
+![Pelota de Colores](docs/pelota-colores.png)
+
+*Pelota de Colores: juego 2D de ejemplo (toca para saltar y cruza el color de tu pelota).*
+
 *Capturas generadas automáticamente por el propio motor (`--screenshot`).*
 
 ## Qué incluye (v0.1)
@@ -18,7 +22,9 @@ con OpenGL ES 3.0 y exportación directa a **APK de Android**.
 - **64.000 materiales** procedurales (20 familias × 8 tintes × 5 tonos × 5 acabados × 4 escalas × 4 edades),
   calculados en la GPU: no ocupan espacio en disco. Ver [docs/materiales.md](docs/materiales.md).
 - **JavaScript nativo**: escribes `main.js` y el motor C++ lo ejecuta. Ver [docs/api-javascript.md](docs/api-javascript.md).
-- **Formas**: cubo, esfera, plano, cilindro, cono, toro y aro.
+- **Formas**: cubo, esfera, plano, cilindro, cono, toro, aro y formas planas 2D (cuadro, disco, arco).
+- **2D y 3D**: cámara 2D, colores puros, fondo liso; interfaz con texto, rectángulos y botones.
+- **Guardar datos**: récords y progreso con `storage`.
 - **Entrada**: teclado, ratón y pantalla táctil con la misma API.
 - **Android**: `NativeActivity` + EGL + GLES3. Sin código Java. Ver [docs/android.md](docs/android.md).
 - **Herramienta `nioro`**: compilar, ejecutar, crear juegos y **compilar APK con un comando**.
@@ -34,8 +40,8 @@ sudo apt install cmake ninja-build g++ libgles-dev libegl-dev libglfw3-dev
 python3 tools/nioro.py run examples/hola-cubo
 ```
 
-Otros ejemplos: `examples/materiales` (galería, ESPACIO cambia materiales) y
-`examples/juego-esquiva` (un juego completo; flechas o toques).
+Otros ejemplos: `examples/materiales` (galería, ESPACIO cambia materiales),
+`examples/juego-esquiva` (3D; flechas o toques) y `examples/pelota-colores` (2D; toca para saltar).
 
 ## Tu primer juego
 
@@ -82,4 +88,6 @@ tests/             pruebas
 - [API de JavaScript](docs/api-javascript.md)
 - [Biblioteca de materiales](docs/materiales.md)
 - [Android y APK](docs/android.md)
+- [Mis juegos y el motor](docs/mis-juegos.md)
+- [Pedidos para la biblioteca](docs/pedidos.md)
 - [Hoja de ruta](docs/roadmap.md)

@@ -12,7 +12,8 @@ bool meshTypeFromName(const std::string& raw, MeshType& out) {
         {"cube", "cubo", MeshType::Cube},         {"sphere", "esfera", MeshType::Sphere},
         {"plane", "plano", MeshType::Plane},      {"cylinder", "cilindro", MeshType::Cylinder},
         {"cone", "cono", MeshType::Cone},         {"torus", "toro", MeshType::Torus},
-        {"ring", "aro", MeshType::Ring},
+        {"ring", "aro", MeshType::Ring},          {"quad", "cuadro", MeshType::Quad},
+        {"disc", "disco", MeshType::Disc},        {"arc", "arco", MeshType::Arc},
     };
     for (const auto& e : table)
         if (n == e.a || n == e.b) { out = e.t; return true; }

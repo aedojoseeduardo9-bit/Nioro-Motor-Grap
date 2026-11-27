@@ -8,6 +8,7 @@ add_library(nioro_engine STATIC
   src/render/Shader.cpp
   src/render/Renderer.cpp
   src/render/Image.cpp
+  src/render/Overlay.cpp
   src/scene/Scene.cpp
   src/script/ScriptEngine.cpp
 )

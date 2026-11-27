@@ -57,6 +57,21 @@ void onCursor(GLFWwindow* w, double x, double y) {
     engine->input().pointerY = static_cast<float>(y);
 }
 
+// Carpeta de partidas guardadas: ~/.nioro (o %APPDATA%\\Nioro en Windows).
+std::string saveDirectory() {
+#if defined(_WIN32)
+    const char* base = std::getenv("APPDATA");
+    std::string dir = std::string(base ? base : ".") + "\\Nioro";
+    std::string cmd = "mkdir \"" + dir + "\" 2>nul";
+#else
+    const char* base = std::getenv("HOME");
+    std::string dir = std::string(base ? base : ".") + "/.nioro";
+    std::string cmd = "mkdir -p '" + dir + "'";
+#endif
+    if (std::system(cmd.c_str()) != 0) NIORO_WARN("No se pudo crear " + dir);
+    return dir;
+}
+
 void onError(int code, const char* msg) {
     NIORO_ERROR("GLFW (" + std::to_string(code) + "): " + msg);
 }
@@ -115,6 +130,7 @@ int main(int argc, char** argv) {
 
         int fbw, fbh;
         glfwGetFramebufferSize(window, &fbw, &fbh);
+        engine.setSaveDir(saveDirectory());
         if (!engine.init(fbw, fbh) || !engine.loadGame(gameDir)) {
             exitCode = 1;
         } else {

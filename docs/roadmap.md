@@ -9,6 +9,13 @@
 - [x] Comando `nioro apk` y compilación de APK en GitHub Actions
 - [x] 3 ejemplos (hola-cubo, materiales, juego-esquiva)
 
+## Fase 1.5 — Juegos como Color Flow ✅ (v0.2)
+- [x] Formas planas 2D (cuadro, disco, arco) y cámara 2D
+- [x] Colores puros (`unlit`) y fondo liso
+- [x] Interfaz: texto, rectángulos y botones
+- [x] Guardar datos (`storage`)
+- [x] Ejemplo `pelota-colores`
+
 ## Fase 2 — Render avanzado
 - [ ] Sombras (shadow mapping) y varias luces (puntuales, focos)
 - [ ] Carga de modelos glTF 2.0 y texturas PNG/JPG/KTX2

@@ -121,6 +121,7 @@ void onAppCmd(android_app* app, int32_t cmd) {
                 int w, h;
                 surfaceSize(a, w, h);
                 a.engine = std::make_unique<nioro::Engine>();
+                if (app->activity->internalDataPath) a.engine->setSaveDir(app->activity->internalDataPath);
                 if (!a.engine->init(w, h) || !a.engine->loadGame("game")) {
                     NIORO_ERROR("No se pudo iniciar el juego");
                 }

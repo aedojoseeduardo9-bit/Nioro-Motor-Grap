@@ -52,6 +52,7 @@ uniform float uRoughness;
 uniform float uPatternScale;
 uniform float uWear;
 uniform int uPattern;
+uniform int uUnlit;
 
 uniform vec3 uCameraPos;
 uniform vec3 uLightDir;     // hacia la luz
@@ -240,6 +241,10 @@ void main() {
         rough = rough + 0.3 * uWear * (0.5 + dirt);
         metal *= 1.0 - 0.4 * dirt;
     }
+    if (uUnlit == 1) {
+        fragColor = vec4(pow(clamp(albedo + uEmissive * 0.15, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
+        return;
+    }
     rough = clamp(rough, 0.04, 1.0);
     metal = clamp(metal, 0.0, 1.0);
 
@@ -300,11 +305,14 @@ uniform vec3 uGround;
 uniform vec3 uLightDir;
 uniform vec3 uLightColor;
 uniform float uExposure;
+uniform int uSolid;
+uniform vec3 uBackground;
 
 vec3 acesTonemap(vec3 x) {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
 void main() {
+    if (uSolid == 1) { fragColor = vec4(uBackground, 1.0); return; }
     vec4 far = uInvViewProj * vec4(vNdc, 1.0, 1.0);
     vec3 dir = normalize(far.xyz / far.w - uCameraPos);
     float h = dir.y;
@@ -329,6 +337,8 @@ bool Renderer::init() {
     meshes_[static_cast<size_t>(MeshType::Cylinder)] = std::make_unique<Mesh>(shapes::cylinder());
     meshes_[static_cast<size_t>(MeshType::Cone)] = std::make_unique<Mesh>(shapes::cone());
     meshes_[static_cast<size_t>(MeshType::Torus)] = std::make_unique<Mesh>(shapes::torus());
+    meshes_[static_cast<size_t>(MeshType::Quad)] = std::make_unique<Mesh>(shapes::quad());
+    meshes_[static_cast<size_t>(MeshType::Disc)] = std::make_unique<Mesh>(shapes::disc());
     meshes_[static_cast<size_t>(MeshType::Ring)] = std::make_unique<Mesh>(shapes::torus(0.5f, 0.035f, 96, 16));
 
     glEnable(GL_DEPTH_TEST);
@@ -354,6 +364,16 @@ const Material& Renderer::material(const MaterialLibrary& lib, uint32_t id) {
     return materialCache_.emplace(id, lib.get(id)).first->second;
 }
 
+const Mesh* Renderer::meshFor(const Entity& e) {
+    if (e.mesh != MeshType::Arc) return meshes_[static_cast<size_t>(e.mesh)].get();
+    int deg = static_cast<int>(e.arcDegrees + 0.5f);
+    if (deg < 1) deg = 1;
+    if (deg > 360) deg = 360;
+    auto it = arcMeshes_.find(deg);
+    if (it != arcMeshes_.end()) return it->second.get();
+    return arcMeshes_.emplace(deg, std::make_unique<Mesh>(shapes::arc(static_cast<float>(deg)))).first->second.get();
+}
+
 void Renderer::render(const Scene& scene, const MaterialLibrary& materials) {
     stats_ = {};
     glViewport(0, 0, width_, height_);
@@ -364,7 +384,13 @@ void Renderer::render(const Scene& scene, const MaterialLibrary& materials) {
     const Environment& env = scene.environment;
     const Light& light = scene.light;
     float aspect = static_cast<float>(width_) / static_cast<float>(height_);
-    Mat4 proj = Mat4::perspective(cam.fovDegrees * kPi / 180.0f, aspect, cam.zNear, cam.zFar);
+    Mat4 proj;
+    if (cam.orthographic) {
+        float hh = cam.orthoHeight * 0.5f, hw = hh * aspect;
+        proj = Mat4::orthographic(-hw, hw, -hh, hh, cam.zNear, cam.zFar);
+    } else {
+        proj = Mat4::perspective(cam.fovDegrees * kPi / 180.0f, aspect, cam.zNear, cam.zFar);
+    }
     Mat4 view = Mat4::lookAt(cam.position, cam.target, Vec3(0, 1, 0));
     Mat4 viewProj = proj * view;
     Vec3 toLight = normalize(-light.direction);
@@ -382,6 +408,8 @@ void Renderer::render(const Scene& scene, const MaterialLibrary& materials) {
     sky_.set("uLightDir", toLight);
     sky_.set("uLightColor", light.color);
     sky_.set("uExposure", env.exposure);
+    sky_.set("uSolid", env.solidBackground ? 1 : 0);
+    sky_.set("uBackground", env.background);
     glBindVertexArray(skyVao_);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glDepthMask(GL_TRUE);
@@ -402,8 +430,12 @@ void Renderer::render(const Scene& scene, const MaterialLibrary& materials) {
 
     for (const Entity& e : scene.entities()) {
         if (!e.alive || !e.visible) continue;
-        const Mesh* mesh = meshes_[static_cast<size_t>(e.mesh)].get();
+        const Mesh* mesh = meshFor(e);
         if (!mesh) continue;
+        bool flat = e.mesh == MeshType::Quad || e.mesh == MeshType::Disc || e.mesh == MeshType::Arc ||
+                    e.mesh == MeshType::Plane;
+        if (flat) glDisable(GL_CULL_FACE);
+        else glEnable(GL_CULL_FACE);
 
         Mat4 rot = Mat4::rotationEuler(e.rotation);
         Mat4 model = Mat4::translation(e.position) * rot * Mat4::scale(e.scale);
@@ -425,6 +457,7 @@ void Renderer::render(const Scene& scene, const MaterialLibrary& materials) {
         pbr_.set("uPatternScale", m.patternScale);
         pbr_.set("uWear", m.wear);
         pbr_.set("uPattern", static_cast<int>(m.pattern));
+        pbr_.set("uUnlit", e.unlit ? 1 : 0);
         mesh->draw();
         stats_.drawCalls++;
         stats_.triangles += mesh->indexCount() / 3;

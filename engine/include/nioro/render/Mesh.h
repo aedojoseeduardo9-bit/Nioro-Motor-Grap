@@ -27,6 +27,11 @@ MeshData sphere(float radius = 0.5f, int segments = 48, int rings = 24);
 MeshData cylinder(float radius = 0.5f, float height = 1.0f, int segments = 48);
 MeshData cone(float radius = 0.5f, float height = 1.0f, int segments = 48);
 MeshData torus(float radius = 0.5f, float tube = 0.18f, int segments = 64, int sides = 24);
+// Formas planas en el plano XY (miran hacia +Z), para juegos 2D.
+MeshData quad(float size = 1.0f);
+MeshData disc(float radius = 0.5f, int segments = 64);
+// Sector de anillo plano: de 0 a angleDegrees, radio exterior 0.5.
+MeshData arc(float angleDegrees = 90.0f, float thickness = 0.18f, int segments = 0);
 }  // namespace shapes
 
 class Mesh {

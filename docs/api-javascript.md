@@ -31,14 +31,25 @@ const e = scene.create("sphere", {
 });
 ```
 
-Formas: `cube`, `sphere`, `plane`, `cylinder`, `cone`, `torus`, `ring`
+Formas 3D: `cube`, `sphere`, `plane`, `cylinder`, `cone`, `torus`, `ring`
 (también en español: `cubo`, `esfera`, `plano`, `cilindro`, `cono`, `toro`, `aro`).
+
+Formas planas 2D (en el plano XY): `quad`/`cuadro`, `disc`/`disco` y `arc`/`arco`
+(sector de anillo; `angle` en grados, por defecto 90):
+
+```js
+scene.create("arc", { angle: 120, scale: 4, material: "Neón/Rojo", unlit: true });
+```
+
+Opción `unlit: true`: colores puros sin luz ni sombras (ideal para 2D).
 
 | | |
 |---|---|
 | `scene.count` | número de entidades vivas |
 | `scene.clear()` | borra todo |
-| `scene.camera.set([x,y,z], [objetivoX,Y,Z], fov)` | coloca la cámara |
+| `scene.camera.set([x,y,z], [objetivoX,Y,Z], fov)` | cámara 3D |
+| `scene.camera.set2D(x, y, alto)` | cámara 2D mirando al plano XY; `alto` = unidades visibles en vertical |
+| `scene.environment.background([r,g,b])` | fondo de un solo color (sin argumentos vuelve al cielo) |
 | `scene.light.set([dirX,dirY,dirZ], [r,g,b], intensidad)` | luz principal (sol) |
 | `scene.environment.sky(arriba, horizonte, suelo)` | colores del cielo `[r,g,b]` |
 | `scene.environment.fog(densidad)` | niebla (0 = sin niebla, 0.03 = suave) |
@@ -55,6 +66,7 @@ e.setPosition(0, 1, 0).setScale(2).setMaterial("Mármol/Carrara/Pulido");
 e.setColor(1, 0, 0);          // tinte
 e.material = 12345;           // por id
 e.visible = false;
+e.unlit = true;               // colores puros (2D)
 e.distanceTo(otra);           // distancia entre centros
 e.destroy();
 ```
@@ -72,9 +84,45 @@ materials.random()              // -> id al azar
 ## Entrada
 
 ```js
-input.key("ArrowLeft")   // true si está pulsada
-input.pointer            // { x, y, down } - ratón o dedo
+input.key("ArrowLeft")        // true mientras está pulsada
+input.keyPressed("Space")     // true solo en el frame en que se pulsa
+input.pointer                 // { x, y, down } - ratón o dedo
+input.tapped                  // true solo en el frame del toque / clic
 ```
 
 Teclas: `"A"`–`"Z"`, `"0"`–`"9"`, `"Space"`, `"Enter"`, `"Escape"`, `"ArrowLeft"`,
 `"ArrowRight"`, `"ArrowUp"`, `"ArrowDown"`, `"Shift"`, `"Ctrl"`, `"Tab"`, `"Backspace"`.
+
+## Interfaz (texto, rectángulos, botones)
+
+Se dibuja encima de la escena, cada frame, en píxeles (origen arriba a la izquierda):
+
+```js
+nioro.onUpdate(() => {
+  const s = Math.min(nioro.width / 540, nioro.height / 960);   // escala para cualquier pantalla
+  ui.rect(0, 0, nioro.width, 80 * s, [0, 0, 0, 0.5]);
+  ui.text("Puntos: " + puntos, 20 * s, 25 * s, { size: 32 * s, color: [1, 1, 0] });
+  if (ui.button("Pausa", nioro.width - 180 * s, 15 * s, 160 * s, 50 * s)) pausar();
+});
+```
+
+| | |
+|---|---|
+| `ui.text(texto, x, y, {size, color, align})` | `align`: `"left"`, `"center"`, `"right"` |
+| `ui.rect(x, y, ancho, alto, [r,g,b,a])` | rectángulo |
+| `ui.button(texto, x, y, ancho, alto, {background, color, size})` | dibuja un botón; devuelve `true` al tocarlo |
+| `ui.textWidth(texto, size)` | ancho del texto en píxeles |
+
+La fuente actual es de píxeles y solo ASCII: las tildes se muestran sin tilde. Una fuente
+con tildes y diseño propio está en la lista de pedidos.
+
+## Guardar datos
+
+```js
+let record = storage.get("record", 0);   // valor por defecto si no existe
+storage.set("record", 25);               // se guarda al instante en el dispositivo
+storage.remove("record");
+```
+
+Se guarda cualquier dato que se pueda pasar a JSON (números, textos, listas, objetos).
+En PC va a `~/.nioro/<juego>.json`; en Android, a la memoria interna de la app.

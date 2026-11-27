@@ -122,6 +122,17 @@ struct Mat4 {
         return r;
     }
 
+    static Mat4 orthographic(float left, float right, float bottom, float top, float zNear, float zFar) {
+        Mat4 r = identity();
+        r.at(0, 0) = 2.0f / (right - left);
+        r.at(1, 1) = 2.0f / (top - bottom);
+        r.at(2, 2) = -2.0f / (zFar - zNear);
+        r.at(0, 3) = -(right + left) / (right - left);
+        r.at(1, 3) = -(top + bottom) / (top - bottom);
+        r.at(2, 3) = -(zFar + zNear) / (zFar - zNear);
+        return r;
+    }
+
     static Mat4 lookAt(const Vec3& eye, const Vec3& target, const Vec3& up) {
         Vec3 f = normalize(target - eye);
         Vec3 s = normalize(cross(f, up));

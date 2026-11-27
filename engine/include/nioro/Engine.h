@@ -12,6 +12,7 @@
 
 #include "nioro/input/Input.h"
 #include "nioro/material/MaterialLibrary.h"
+#include "nioro/render/Overlay.h"
 #include "nioro/render/Renderer.h"
 #include "nioro/scene/Scene.h"
 #include "nioro/script/ScriptEngine.h"
@@ -43,6 +44,12 @@ public:
     Scene& scene() { return scene_; }
     Input& input() { return input_; }
     Renderer& renderer() { return renderer_; }
+    Overlay& overlay() { return overlay_; }
+
+    // Carpeta donde se guardan las partidas (storage.set/get en JS).
+    void setSaveDir(const std::string& dir) { saveDir_ = dir; }
+    std::string loadSave() const;
+    bool writeSave(const std::string& json) const;
     const MaterialLibrary& materials() const { return materials_; }
     const std::string& gameDir() const { return gameDir_; }
     double time() const { return time_; }
@@ -56,6 +63,8 @@ private:
     Scene scene_;
     Input input_;
     Renderer renderer_;
+    Overlay overlay_;
+    std::string saveDir_;
     MaterialLibrary materials_;
     ScriptEngine scripts_;
     std::string gameDir_;
