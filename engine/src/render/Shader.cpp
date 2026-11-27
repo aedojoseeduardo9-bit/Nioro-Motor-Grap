@@ -7,7 +7,11 @@
 namespace nioro {
 
 namespace {
-GLuint compileStage(GLenum type, const std::string& src) {
+GLuint compileStage(GLenum type, const std::string& original) {
+    // Los shaders se escriben en GLSL ES 3.00; en PC se cambia la cabecera a 330 core.
+    std::string src = original;
+    const std::string es = "#version 300 es";
+    if (src.compare(0, es.size(), es) == 0) src = std::string(kGlslVersion) + src.substr(es.size());
     GLuint s = glCreateShader(type);
     const char* c = src.c_str();
     glShaderSource(s, 1, &c, nullptr);

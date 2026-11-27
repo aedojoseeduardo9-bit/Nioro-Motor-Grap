@@ -11,3 +11,9 @@ endif()
 
 add_executable(nioro-player main.cpp)
 target_link_libraries(nioro-player PRIVATE nioro_engine glfw)
+
+# En Windows: programa de ventana (sin consola negra detras).
+option(NIORO_WINDOWS_GUI "nioro-player sin ventana de consola en Windows" ON)
+if(MSVC AND NIORO_WINDOWS_GUI)
+  target_link_options(nioro-player PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
+endif()

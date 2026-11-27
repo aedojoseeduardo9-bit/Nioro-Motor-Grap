@@ -193,7 +193,11 @@ int32_t onInput(android_app* app, AInputEvent* event) {
     }
     if (AInputEvent_getType(event) == AINPUT_EVENT_TYPE_KEY) {
         int32_t code = AKeyEvent_getKeyCode(event);
-        if (code == AKEYCODE_BACK) return 0;  // deja que Android cierre la app
+        if (code == AKEYCODE_BACK) {
+            // Si el juego se abrio desde el menu, Atras vuelve al menu; si no, Android cierra la app.
+            if (AKeyEvent_getAction(event) == AKEY_EVENT_ACTION_UP && a.engine->canGoBack()) a.engine->goBack();
+            return a.engine->canGoBack() ? 1 : 0;
+        }
         const char* name = keyName(code);
         if (!name) return 0;
         if (AKeyEvent_getAction(event) == AKEY_EVENT_ACTION_DOWN) in.keysDown.insert(name);

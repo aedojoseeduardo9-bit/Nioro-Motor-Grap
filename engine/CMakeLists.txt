@@ -9,6 +9,7 @@ add_library(nioro_engine STATIC
   src/render/Renderer.cpp
   src/render/Image.cpp
   src/render/Overlay.cpp
+  src/render/GLLoader.cpp
   src/render/Font.cpp
   src/render/PngDecoder.cpp
   src/render/Texture.cpp
@@ -28,14 +29,13 @@ target_link_libraries(nioro_engine PUBLIC Threads::Threads)
 
 if(ANDROID)
   target_link_libraries(nioro_engine PUBLIC GLESv3 OpenSLES log)
+elseif(WIN32)
+  # Sonido: WinMM (incluido en Windows).
+  target_link_libraries(nioro_engine PUBLIC winmm)
+elseif(APPLE)
+  # Sonido: CoreAudio (AudioToolbox, incluido en macOS).
+  target_link_libraries(nioro_engine PUBLIC "-framework AudioToolbox" "-framework CoreFoundation")
 else()
-  find_path(NIORO_GLES3_INCLUDE GLES3/gl3.h)
-  find_library(NIORO_GLESV2_LIB NAMES GLESv2 libGLESv2)
-  if(NOT NIORO_GLES3_INCLUDE OR NOT NIORO_GLESV2_LIB)
-    message(FATAL_ERROR "Falta OpenGL ES 3 (en Ubuntu: sudo apt install libgles-dev libegl-dev)")
-  endif()
-  target_include_directories(nioro_engine PUBLIC ${NIORO_GLES3_INCLUDE})
-  target_link_libraries(nioro_engine PUBLIC ${NIORO_GLESV2_LIB})
   # Sonido en Linux: ALSA (si no esta, el motor funciona sin sonido).
   find_path(NIORO_ALSA_INCLUDE alsa/asoundlib.h)
   find_library(NIORO_ALSA_LIB asound)
@@ -48,7 +48,8 @@ else()
 endif()
 
 if(MSVC)
-  target_compile_options(nioro_engine PRIVATE /W4)
+  target_compile_options(nioro_engine PRIVATE /W3 /utf-8)
+  target_compile_definitions(nioro_engine PUBLIC _CRT_SECURE_NO_WARNINGS NOMINMAX)
 else()
   target_compile_options(nioro_engine PRIVATE -Wall -Wextra)
 endif()

@@ -42,10 +42,16 @@ imágenes, sonido, física, partículas ni texto.
 - **Herramienta `nioro`**: compilar, ejecutar, crear juegos y **compilar APK con un comando**.
 - **Integración continua**: GitHub Actions compila, prueba, renderiza los ejemplos y genera el APK.
 
+## Descargar e instalar
+
+**Windows, Mac, Android y Linux**: la app *Nioro Juegos* (menú con todos los juegos) está en
+[Releases → nioro-ultima](https://github.com/aedojoseeduardo9-bit/Nioro-Motor-Grap/releases/tag/nioro-ultima).
+Instrucciones en [docs/instalar.md](docs/instalar.md).
+
 ## Empezar en 1 minuto (Linux)
 
 ```bash
-sudo apt install cmake ninja-build g++ libgles-dev libegl-dev libglfw3-dev libasound2-dev
+sudo apt install cmake ninja-build g++ libglfw3-dev libasound2-dev
 ```
 
 ```bash
@@ -56,6 +62,7 @@ Otros ejemplos:
 
 | Ejemplo | Qué muestra |
 |---|---|
+| `examples/menu` | la app "Nioro Juegos": menú que abre todos los juegos |
 | `examples/pelota-colores` | 2D estilo Color Flow: toca para saltar, sonido, música, partículas, récord |
 | `examples/mascota` | mascota virtual estilo Pocket Pip: pixel art en código, botones, guardado en tiempo real |
 | `examples/aventura-3d` | 3D estilo Star Nova: islas flotantes, física, joystick, estrellas |
@@ -77,6 +84,15 @@ python3 tools/nioro.py run games/mi-juego
 const cubo = scene.create("cube", { position: [0, 1, 0], material: "Metal/Oro/Pulido" });
 nioro.onUpdate((dt) => { cubo.rotation.y += dt; });
 ```
+
+## Crear instalables
+
+```bash
+python3 tools/nioro.py export games/mi-juego
+```
+
+Crea el instalable del sistema donde lo ejecutas: Windows `.zip`, Mac `.dmg` o Linux `.tar.gz`.
+Para los tres a la vez, más Android, usa GitHub Actions (ver [docs/instalar.md](docs/instalar.md)).
 
 ## Compilar APK
 
@@ -103,6 +119,7 @@ tests/             pruebas
 
 ## Documentación
 
+- [Instalar en Windows, Mac y Android](docs/instalar.md)
 - [Arquitectura](docs/arquitectura.md)
 - [API de JavaScript](docs/api-javascript.md)
 - [Biblioteca de materiales](docs/materiales.md)

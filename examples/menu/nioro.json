@@ -1,0 +1,13 @@
+{
+  "name": "Nioro Juegos",
+  "id": "com.nioro.juegos",
+  "version": "0.4",
+  "include": {
+    "pelota-colores": "../pelota-colores",
+    "mascota": "../mascota",
+    "aventura-3d": "../aventura-3d",
+    "juego-esquiva": "../juego-esquiva",
+    "materiales": "../materiales",
+    "hola-cubo": "../hola-cubo"
+  }
+}

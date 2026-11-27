@@ -100,6 +100,7 @@ int Engine::presetSound(const std::string& preset) {
 }
 
 bool Engine::loadGame(const std::string& gameDir) {
+    if (rootDir_.empty()) rootDir_ = gameDir;
     gameDir_ = gameDir;
     std::string path = fs::join(gameDir, "main.js");
     auto src = fs::readFile(path);
@@ -119,7 +120,35 @@ bool Engine::loadGameSource(const std::string& source, const std::string& name) 
 
 void Engine::resize(int width, int height) { renderer_.resize(width, height); }
 
+bool Engine::goBack() {
+    if (!canGoBack()) return false;
+    hasPending_ = true;
+    pendingGame_.clear();
+    return true;
+}
+
+void Engine::switchGame(const std::string& dir) {
+    NIORO_INFO("Cambiando a: " + dir);
+    audio_.stopAll();
+    particles_.clear();
+    physics_.clear();
+    scene_ = Scene();
+    overlay_.clear();
+    imageCache_.clear();
+    soundCache_.clear();
+    input_.keysDown.clear();
+    scripts_.shutdown();
+    scripts_.init(*this);
+    time_ = 0;
+    started_ = false;
+    loadGame(dir);
+}
+
 void Engine::update(double dt) {
+    if (hasPending_) {
+        hasPending_ = false;
+        switchGame(pendingGame_.empty() ? rootDir_ : fs::join(rootDir_, pendingGame_));
+    }
     if (!started_) {
         started_ = true;
         scripts_.start();

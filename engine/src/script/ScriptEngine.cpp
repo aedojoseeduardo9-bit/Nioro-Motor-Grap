@@ -276,7 +276,8 @@ const char* kPrelude = R"JS(
     },
   };
 
-  // ---------------------------------------------------------------- Imagenes en codigo
+)JS"
+R"JS(  // ---------------------------------------------------------------- Imagenes en codigo
   const hexColor = (c) => {
     if (Array.isArray(c)) return [c[0] * 255, c[1] * 255, c[2] * 255, (c[3] === undefined ? 1 : c[3]) * 255];
     let h = String(c).replace("#", "");
@@ -402,6 +403,17 @@ const char* kPrelude = R"JS(
     get height() { return n.screen(1); },
     log(...a) { n.log(0, a.map(String).join(" ")); },
     quit() { n.quit(); },
+    // "android", "windows", "mac" o "linux"
+    get platform() { return n.platform(); },
+    // Abre otro juego (carpeta relativa a la carpeta inicial de la app).
+    loadGame(path) { n.loadGame(String(path)); },
+    // Vuelve al juego inicial (el menu). En PC: tecla Esc. En Android: boton Atras.
+    back() { return n.back(); },
+    get canGoBack() { return n.canGoBack(); },
+    // ¿Existe este archivo? (ruta relativa a la carpeta inicial)
+    exists(path) { return n.exists(String(path)); },
+    // Lee un archivo de texto del juego (por ejemplo niveles en JSON).
+    readText(path) { return n.readText(String(path)); },
   };
 
   g.__nioroStart = () => { for (const f of startCbs) f(); };
@@ -1149,6 +1161,46 @@ NATIVE(n_raycast) {
     return arr;
 }
 
+NATIVE(n_loadGame) {
+    engineOf(ctx)->requestGame(str(ctx, ARG(0)));
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_back) {
+    (void)argc; (void)argv;
+    return JS_NewBool(ctx, engineOf(ctx)->goBack());
+}
+
+NATIVE(n_canGoBack) {
+    (void)argc; (void)argv;
+    return JS_NewBool(ctx, engineOf(ctx)->canGoBack());
+}
+
+NATIVE(n_exists) {
+    Engine* en = engineOf(ctx);
+    return JS_NewBool(ctx, fs::readFile(fs::join(en->rootDir().empty() ? en->gameDir() : en->rootDir(),
+                                                 str(ctx, ARG(0)))).has_value());
+}
+
+NATIVE(n_readText) {
+    auto data = fs::readFile(fs::join(engineOf(ctx)->gameDir(), str(ctx, ARG(0))));
+    if (!data) return JS_NULL;
+    return JS_NewStringLen(ctx, data->data(), data->size());
+}
+
+NATIVE(n_platform) {
+    (void)argc; (void)argv;
+#if defined(__ANDROID__)
+    return JS_NewString(ctx, "android");
+#elif defined(_WIN32)
+    return JS_NewString(ctx, "windows");
+#elif defined(__APPLE__)
+    return JS_NewString(ctx, "mac");
+#else
+    return JS_NewString(ctx, "linux");
+#endif
+}
+
 NATIVE(n_quit) {
     (void)argc; (void)argv;
     engineOf(ctx)->requestQuit();
@@ -1189,6 +1241,12 @@ const NativeFn kNatives[] = {
     {"time", n_time, 0},
     {"screen", n_screen, 1},
     {"quit", n_quit, 0},
+    {"loadGame", n_loadGame, 1},
+    {"back", n_back, 0},
+    {"canGoBack", n_canGoBack, 0},
+    {"exists", n_exists, 1},
+    {"readText", n_readText, 1},
+    {"platform", n_platform, 0},
     {"setArc", n_setArc, 2},
     {"setImage", n_setImage, 3},
     {"imageSize", n_imageSize, 1},
@@ -1232,6 +1290,8 @@ const NativeFn kNatives[] = {
 ScriptEngine::~ScriptEngine() { shutdown(); }
 
 bool ScriptEngine::init(Engine& engine) {
+    shutdown();
+    hasError_ = false;
     rt_ = JS_NewRuntime();
     if (!rt_) return false;
     ctx_ = JS_NewContext(rt_);

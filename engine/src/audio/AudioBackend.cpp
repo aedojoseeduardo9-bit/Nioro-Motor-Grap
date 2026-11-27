@@ -1,5 +1,7 @@
 // Salida de sonido por plataforma:
 //  - Android: OpenSL ES (parte del sistema Android, sin librerias extra).
+//  - Windows: WinMM (waveOut, incluido en todas las versiones de Windows).
+//  - macOS: CoreAudio (AudioQueue).
 //  - Linux: ALSA (el sistema de sonido del kernel Linux).
 //  - Otras: sin sonido (el juego funciona igual).
 #include <atomic>
@@ -12,6 +14,14 @@
 #if defined(__ANDROID__)
 #include <SLES/OpenSLES.h>
 #include <SLES/OpenSLES_Android.h>
+#elif defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <mmsystem.h>
+#elif defined(__APPLE__)
+#include <AudioToolbox/AudioToolbox.h>
 #elif defined(NIORO_HAS_ALSA)
 #include <alsa/asoundlib.h>
 #endif
@@ -87,6 +97,124 @@ private:
     std::vector<int16_t> buffers_[2];
     int current_ = 0;
 };
+#elif defined(_WIN32)
+class WinMMBackend : public AudioBackend {
+public:
+    explicit WinMMBackend(AudioEngine& e) : engine_(e) {}
+    ~WinMMBackend() override {
+        running_ = false;
+        if (event_) SetEvent(event_);
+        if (thread_.joinable()) thread_.join();
+        if (wave_) {
+            waveOutReset(wave_);
+            for (int i = 0; i < kBuffers; ++i) waveOutUnprepareHeader(wave_, &headers_[i], sizeof(WAVEHDR));
+            waveOutClose(wave_);
+        }
+        if (event_) CloseHandle(event_);
+    }
+
+    bool open() {
+        event_ = CreateEventA(nullptr, FALSE, FALSE, nullptr);
+        WAVEFORMATEX fmt{};
+        fmt.wFormatTag = WAVE_FORMAT_PCM;
+        fmt.nChannels = 2;
+        fmt.nSamplesPerSec = kSampleRate;
+        fmt.wBitsPerSample = 16;
+        fmt.nBlockAlign = 4;
+        fmt.nAvgBytesPerSec = kSampleRate * 4;
+        if (waveOutOpen(&wave_, WAVE_MAPPER, &fmt, reinterpret_cast<DWORD_PTR>(event_), 0, CALLBACK_EVENT) !=
+            MMSYSERR_NOERROR) {
+            wave_ = nullptr;
+            return false;
+        }
+        for (int i = 0; i < kBuffers; ++i) {
+            data_[i].assign(kFrames * 2, 0);
+            headers_[i] = WAVEHDR{};
+            headers_[i].lpData = reinterpret_cast<LPSTR>(data_[i].data());
+            headers_[i].dwBufferLength = static_cast<DWORD>(kFrames * 4);
+            waveOutPrepareHeader(wave_, &headers_[i], sizeof(WAVEHDR));
+            headers_[i].dwFlags |= WHDR_DONE;  // libre para llenar
+        }
+        running_ = true;
+        thread_ = std::thread([this] { loop(); });
+        return true;
+    }
+
+private:
+    static constexpr int kBuffers = 4;
+    void loop() {
+        std::vector<float> mix(kFrames * 2);
+        while (running_) {
+            for (int i = 0; i < kBuffers; ++i) {
+                if (!(headers_[i].dwFlags & WHDR_DONE)) continue;
+                engine_.mix(mix.data(), kFrames);
+                for (int k = 0; k < kFrames * 2; ++k) data_[i][k] = toS16(mix[k]);
+                headers_[i].dwFlags &= ~WHDR_DONE;
+                waveOutWrite(wave_, &headers_[i], sizeof(WAVEHDR));
+            }
+            WaitForSingleObject(event_, 20);
+        }
+    }
+
+    AudioEngine& engine_;
+    HWAVEOUT wave_ = nullptr;
+    HANDLE event_ = nullptr;
+    WAVEHDR headers_[kBuffers]{};
+    std::vector<int16_t> data_[kBuffers];
+    std::atomic<bool> running_{false};
+    std::thread thread_;
+};
+#elif defined(__APPLE__)
+class CoreAudioBackend : public AudioBackend {
+public:
+    explicit CoreAudioBackend(AudioEngine& e) : engine_(e), mix_(kFrames * 2) {}
+    ~CoreAudioBackend() override {
+        if (queue_) {
+            AudioQueueStop(queue_, true);
+            AudioQueueDispose(queue_, true);
+        }
+    }
+
+    bool open() {
+        AudioStreamBasicDescription fmt{};
+        fmt.mSampleRate = kSampleRate;
+        fmt.mFormatID = kAudioFormatLinearPCM;
+        fmt.mFormatFlags = kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked;
+        fmt.mBytesPerPacket = 4;
+        fmt.mFramesPerPacket = 1;
+        fmt.mBytesPerFrame = 4;
+        fmt.mChannelsPerFrame = 2;
+        fmt.mBitsPerChannel = 16;
+        if (AudioQueueNewOutput(&fmt, &CoreAudioBackend::callback, this, nullptr, nullptr, 0, &queue_) != noErr) {
+            queue_ = nullptr;
+            return false;
+        }
+        for (int i = 0; i < 3; ++i) {
+            AudioQueueBufferRef buf = nullptr;
+            if (AudioQueueAllocateBuffer(queue_, kFrames * 4, &buf) != noErr) return false;
+            fill(buf);
+            AudioQueueEnqueueBuffer(queue_, buf, 0, nullptr);
+        }
+        return AudioQueueStart(queue_, nullptr) == noErr;
+    }
+
+private:
+    static void callback(void* user, AudioQueueRef q, AudioQueueBufferRef buf) {
+        auto* self = static_cast<CoreAudioBackend*>(user);
+        self->fill(buf);
+        AudioQueueEnqueueBuffer(q, buf, 0, nullptr);
+    }
+    void fill(AudioQueueBufferRef buf) {
+        engine_.mix(mix_.data(), kFrames);
+        auto* out = static_cast<int16_t*>(buf->mAudioData);
+        for (int i = 0; i < kFrames * 2; ++i) out[i] = toS16(mix_[i]);
+        buf->mAudioDataByteSize = kFrames * 4;
+    }
+
+    AudioEngine& engine_;
+    AudioQueueRef queue_ = nullptr;
+    std::vector<float> mix_;
+};
 #elif defined(NIORO_HAS_ALSA)
 class AlsaBackend : public AudioBackend {
 public:
@@ -136,6 +264,14 @@ std::unique_ptr<AudioBackend> AudioBackend::create(AudioEngine& engine) {
     auto b = std::make_unique<OpenSLBackend>(engine);
     if (b->open()) return b;
     NIORO_WARN("Audio: no se pudo abrir OpenSL ES");
+#elif defined(_WIN32)
+    auto b = std::make_unique<WinMMBackend>(engine);
+    if (b->open()) return b;
+    NIORO_WARN("Audio: no se pudo abrir la salida de sonido de Windows");
+#elif defined(__APPLE__)
+    auto b = std::make_unique<CoreAudioBackend>(engine);
+    if (b->open()) return b;
+    NIORO_WARN("Audio: no se pudo abrir CoreAudio");
 #elif defined(NIORO_HAS_ALSA)
     auto b = std::make_unique<AlsaBackend>(engine);
     if (b->open()) return b;

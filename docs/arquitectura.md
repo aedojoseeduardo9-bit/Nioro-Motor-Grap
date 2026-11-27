@@ -16,14 +16,17 @@
      │ fs        lectura de archivos (disco o assets del APK)
      └─────────┬──────────┘
         ┌──────┴───────┐
-  runtime/desktop   runtime/android
-  GLFW + EGL        NativeActivity + EGL
+  runtime/desktop                 runtime/android
+  GLFW + OpenGL 3.3 core          NativeActivity + EGL + OpenGL ES 3
+  (Windows, Mac, Linux)
 ```
 
 ## Decisiones
 
-- **Una sola API gráfica (GLES 3.0) en todas partes**: en PC se usa a través de EGL
-  (Mesa, NVIDIA, AMD, Intel lo soportan), así el juego se ve igual en el PC y en el móvil.
+- **Los mismos shaders en todas partes**: se escriben en GLSL ES 3.00; en Android se usan con
+  OpenGL ES 3 y en PC el motor los adapta a OpenGL 3.3 core (Windows, Mac y Linux) con un
+  cargador de funciones propio (`tools/gen_gl.py` genera `GLDesktop.h` y `GLLoader.cpp`).
+- **Sonido nativo de cada sistema**: WinMM (Windows), CoreAudio (Mac), ALSA (Linux), OpenSL ES (Android).
   El renderizador está aislado en `engine/src/render/` para añadir un backend **Vulkan**.
 - **Materiales procedurales**: en vez de 50.000 texturas (gigas de datos) se usan
   parámetros + patrones calculados en la GPU.

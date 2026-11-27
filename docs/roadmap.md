@@ -25,6 +25,13 @@
 - [x] Multitáctil, arrastrar y joystick táctil
 - [x] Ejemplos `mascota` y `aventura-3d`
 
+## Fase 1.7 — Instalable en todas partes ✅ (v0.4)
+- [x] Windows, Mac (Intel + Apple Silicon) y Linux con OpenGL 3.3 y cargador propio
+- [x] Sonido en Windows (WinMM) y Mac (CoreAudio)
+- [x] `nioro export`: Windows .zip, Mac .dmg, Linux .tar.gz, Android .apk
+- [x] App "Nioro Juegos" con menú y cambio de juego (Esc / Atrás)
+- [x] Página de descargas automática en GitHub Releases
+
 ## Fase 2 — Render avanzado
 - [ ] Sombras (shadow mapping) y varias luces (puntuales, focos)
 - [ ] Carga de modelos glTF 2.0 y texturas PNG/JPG/KTX2
@@ -53,6 +60,6 @@
 - [ ] Consola y depurador de JavaScript
 
 ## Fase 6 — Más plataformas
-- [ ] Windows y macOS (ANGLE / Vulkan / Metal)
+- [x] Windows y macOS
 - [ ] iOS
 - [ ] Compilar el APK desde el propio móvil

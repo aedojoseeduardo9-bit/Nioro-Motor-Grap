@@ -71,6 +71,14 @@ public:
     int width() const { return renderer_.width(); }
     int height() const { return renderer_.height(); }
 
+    // Cambiar de juego dentro de la misma app (ruta relativa a la carpeta inicial).
+    // Se aplica al empezar el siguiente frame.
+    void requestGame(const std::string& relativePath) { pendingGame_ = relativePath; hasPending_ = true; }
+    // Volver al juego inicial (por ejemplo, el menu). false si ya estamos en el.
+    bool goBack();
+    bool canGoBack() const { return !rootDir_.empty() && gameDir_ != rootDir_; }
+    const std::string& rootDir() const { return rootDir_; }
+
     void requestQuit() { quit_ = true; }
     bool quitRequested() const { return quit_; }
 
@@ -86,7 +94,9 @@ private:
     std::string saveDir_;
     MaterialLibrary materials_;
     ScriptEngine scripts_;
-    std::string gameDir_;
+    void switchGame(const std::string& dir);
+    std::string gameDir_, rootDir_, pendingGame_;
+    bool hasPending_ = false;
     double time_ = 0;
     bool started_ = false;
     bool quit_ = false;

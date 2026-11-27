@@ -18,6 +18,7 @@ Regla del dueño: **todo se crea desde cero** dentro del motor, imitando lo que 
 | 10 | Joystick táctil y multitáctil | Star Nova | ✅ v0.3 |
 | 11 | Ejemplo estilo Pocket Pip | Pocket Pip | ✅ v0.3 (`examples/mascota`) |
 | 12 | Ejemplo estilo Star Nova | Star Nova | ✅ v0.3 (`examples/aventura-3d`) |
+| 18 | Instalar en Windows, Mac y Android | todos | ✅ v0.4 (Releases → nioro-ultima) |
 | 13 | Modelos 3D con animaciones (personajes) | Star Nova | ⏳ siguiente |
 | 14 | Sombras | Star Nova | ⏳ |
 | 15 | Multijugador por Wi-Fi | Color Flow | ⏳ |

@@ -1,8 +1,10 @@
-# Compila el motor en Linux, ejecuta las pruebas, renderiza los ejemplos en la
-# GPU (software) y genera el APK de Android.
+# Compila Nioro Motor Grap y crea los instalables para Windows, Mac, Android y Linux.
 #
-# "Boton en la nube": en GitHub > Actions > "Nioro Build" > Run workflow,
-# escribe la carpeta de tu juego y descarga el APK desde "Artifacts".
+# En cada push se publica la app "Nioro Juegos" (menu con todos los ejemplos) en la
+# pagina de descargas: Releases -> "nioro-ultima".
+#
+# "Boton en la nube": Actions -> "Nioro Build" -> Run workflow, escribe la carpeta de tu
+# juego y descarga los instalables desde "Artifacts".
 name: Nioro Build
 
 on:
@@ -11,24 +13,28 @@ on:
   workflow_dispatch:
     inputs:
       game:
-        description: "Carpeta del juego a convertir en APK"
-        default: "examples/juego-esquiva"
+        description: "Carpeta del juego a empaquetar"
+        default: "examples/menu"
         required: true
       name:
-        description: "Nombre de la app"
-        default: "Esquiva"
-        required: true
+        description: "Nombre de la app (vacío = el de nioro.json)"
+        default: ""
+        required: false
+
+env:
+  GAME: ${{ github.event.inputs.game || 'examples/menu' }}
+  NAME: ${{ github.event.inputs.name || '' }}
 
 jobs:
-  desktop:
-    name: PC (Linux) + pruebas
+  linux:
+    name: Linux + pruebas
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Dependencias
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libgles-dev libegl-dev libglfw3-dev libasound2-dev xvfb mesa-utils
+          sudo apt-get install -y ninja-build libglfw3-dev libasound2-dev xvfb
       - name: Compilar
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -43,13 +49,46 @@ jobs:
             xvfb-run -a ./build/runtime/desktop/nioro-player "$g" --frames 90 \
               --width 1280 --height 720 --screenshot "capturas/$n.png"
           done
+      - name: Instalable Linux
+        run: python3 tools/nioro.py export "$GAME" ${NAME:+--name "$NAME"}
       - uses: actions/upload-artifact@v4
         with:
           name: capturas
           path: capturas/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalable Windows
+        shell: bash
+        run: python tools/nioro.py export "$GAME" ${NAME:+--name "$NAME"}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+
+  mac:
+    name: macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalable Mac (Intel + Apple Silicon)
+        env:
+          NIORO_CMAKE_ARGS: "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+        run: python3 tools/nioro.py export "$GAME" ${NAME:+--name "$NAME"}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: dist/*
 
   android:
-    name: Android APK
+    name: Android
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -57,12 +96,38 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Compilar APK
-        run: |
-          GAME="${{ github.event.inputs.game || 'examples/juego-esquiva' }}"
-          NAME="${{ github.event.inputs.name || 'Esquiva' }}"
-          python3 tools/nioro.py apk "$GAME" --name "$NAME"
+      - name: APK
+        run: python3 tools/nioro.py export "$GAME" --platform android ${NAME:+--name "$NAME"}
       - uses: actions/upload-artifact@v4
         with:
-          name: apk
+          name: android
           path: dist/*.apk
+
+  descargas:
+    name: Página de descargas
+    if: github.event_name == 'push'
+    needs: [linux, windows, mac, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: paquetes
+      - name: Publicar en Releases (nioro-ultima)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -R paquetes
+          files=$(find paquetes/windows paquetes/mac paquetes/android paquetes/linux -type f)
+          gh release delete nioro-ultima --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create nioro-ultima $files --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Nioro Juegos - última versión" \
+            --notes "Instalables de la app Nioro Juegos (menú con todos los juegos de ejemplo).
+
+          - **Windows**: descarga el .zip, descomprímelo y abre el .exe. Si aparece \"Windows protegió su PC\": Más información → Ejecutar de todas formas.
+          - **Mac**: abre el .dmg y arrastra la app a Aplicaciones. La primera vez: clic derecho en la app → Abrir (o Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente).
+          - **Android**: descarga el .apk en el teléfono y ábrelo (permite instalar apps de origen desconocido).
+          - **Linux**: descomprime el .tar.gz y ejecuta el programa.
+
+          Compilado desde el commit $GITHUB_SHA."
