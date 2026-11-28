@@ -47,6 +47,7 @@
 - [x] Internet nativo (`net.request`)
 - [x] Animaciones en toda la app y biblioteca `anim`
 - [x] Biblioteca de 113.568 objetos, animaciones, texturas, físicas y efectos
+- [x] Interfaz con el estilo de Nioro Box: formas suaves, fuente fina y 2.048 widgets (`estilo`)
 
 ## Fase 2 — Render avanzado
 - [ ] Sombras (shadow mapping) y varias luces (puntuales, focos)

@@ -5,7 +5,7 @@
 // =============================================================================
 
 const ANDROID = nioro.platform === "android";
-const VERSION = "0.6";
+const VERSION = "0.7";
 const COL = {
   fondo: [0.07, 0.07, 0.1], panel: [0.12, 0.12, 0.17], panel2: [0.17, 0.17, 0.24], borde: [0.25, 0.25, 0.34],
   acento: [1, 0.6, 0.2], texto: [0.93, 0.93, 0.96], tenue: [0.58, 0.6, 0.7], rojo: [0.92, 0.27, 0.32],
@@ -636,7 +636,7 @@ nioro.onUpdate((dt) => {
   if (!conTeclado) A.reset("teclado");
   const altoTec = conTeclado ? altoTeclado() : 0;
 
-  mostrarVista(pantalla === "biblioteca" && bibTab !== "sonidos");
+  mostrarVista(pantalla === "biblioteca" && bibTab !== "sonidos" && bibTab !== "interfaz");
   if (pantalla !== "biblioteca" && vistaClave) limpiarVista();
 
   if (pantalla === "proyectos") pantallaProyectos(barra);
@@ -804,7 +804,7 @@ function pantallaEditor(barra, altoTec) {
 // ---------------------------------------------------------------- Pantalla: biblioteca
 const PESTANAS = [
   ["materiales", "Materiales"], ["objetos", "Objetos"], ["animaciones", "Animaciones"], ["texturas", "Texturas"],
-  ["fisicas", "Físicas"], ["efectos", "Efectos"], ["sonidos", "Sonidos"],
+  ["fisicas", "Físicas"], ["efectos", "Efectos"], ["interfaz", "Interfaz"], ["sonidos", "Sonidos"],
 ];
 const CATALOGO = {
   objetos: { cat: () => biblioteca.objetos, inicial: "Normal Clásico Natural", codigo: (n) => 'const objeto = biblioteca.crear("' + n + '", { position: [0, 0, 0] });' },
@@ -812,7 +812,28 @@ const CATALOGO = {
   texturas: { cat: () => biblioteca.texturas, inicial: "Normal Uno", codigo: (n) => 'objeto.setImage(biblioteca.textura("' + n + '"));' },
   fisicas: { cat: () => biblioteca.fisicas, inicial: "Normal Rebote original Tierra", codigo: (n) => 'biblioteca.aplicarFisica(objeto, "' + n + '");' },
   efectos: { cat: () => biblioteca.efectos, inicial: "Normal", codigo: (n) => 'biblioteca.efecto("' + n + '", [0, 1, 0]);' },
+  interfaz: {
+    cat: () => biblioteca.interfaz, inicial: "Violeta Original Morado", plural: "widgets",
+    codigo: (n) => {
+      const [ancho, alto] = estilo.tamano(n.split("/")[0]);
+      return '// dentro de nioro.onUpdate (se dibuja en cada frame):\nbiblioteca.dibujar("' + n + '", 20, 20, ' + ancho + ', ' + alto + ');';
+    },
+  },
 };
+// Vista previa 2D de un widget de la Interfaz (estilo Nioro Box), con su fondo
+function vistaInterfaz(nombre, x, y, w, h) {
+  const p = nombre.split("/");
+  estilo.usar({ tema: p[1], acento: p[3] });
+  estilo.escala(s);
+  estilo.fondo(p[1], x, y, w, h, 16 * s);
+  const [tw, th] = estilo.tamano(p[0]);
+  const k = Math.min((w - 40 * s) / tw, (h - 40 * s) / th, 1.6 * s);
+  const ww = tw * k, hh = th * k;
+  estilo.escala(k);
+  const toque = biblioteca.dibujar(nombre, x + (w - ww) / 2, y + (h - hh) / 2, ww, hh);
+  estilo.escala(s);
+  if (toque !== null) aviso("Tocaste: " + toque);
+}
 let vistaExtra = null, vistaClave = "", vistaT = 0;
 function limpiarVista() {
   if (vistaExtra) { (Array.isArray(vistaExtra) ? vistaExtra : [vistaExtra]).forEach((o) => o && o.destroy && o.destroy()); vistaExtra = null; }
@@ -886,8 +907,9 @@ function pantallaBiblioteca(barra, altoTec) {
       const k = ini + i, y = y0 + i * (fh + 4 * s) + e.dy;
       const sel = k === bibSel;
       if (ui.button("", lx, y, lw, fh, { background: [0, 0, 0, 0] })) { bibSel = k; alElegir(items[k], k); audio.play("click", { volume: 0.2 }); }
-      rrect(lx + e.dx, y, lw, fh, 6 * s, conAlfa(sel ? [0.3, 0.2, 0.1] : COL.panel, e.a));
-      if (sel) rrect(lx + e.dx, y, 5 * s, fh, 2 * s, COL.acento);
+      rrect(lx + e.dx, y, lw, fh, 10 * s, sel ? conAlfa(COL.acento, 0.16 * e.a) : [1, 1, 1, 0.045 * e.a]);
+      ui.roundRect(lx + e.dx, y, lw, fh, 10 * s, sel ? conAlfa(COL.acento, 0.55 * e.a) : [1, 1, 1, 0.07 * e.a], { border: Math.max(1, s) });
+      if (sel) rrect(lx + e.dx + 6 * s, y + fh * 0.25, 4 * s, fh * 0.5, 2 * s, COL.acento);
       ui.text(items[k], lx + 14 * s + e.dx + (sel ? 4 * s : 0), y + (fh - 14 * s) / 2, { size: ajustar(items[k], 14 * s, lw - 28 * s), color: conAlfa(sel ? COL.acento : COL.texto, e.a) });
     }
     ui.text(items.length ? (bibSel + 1) + " / " + items.length + (items.length >= 400 ? "+" : "") : "Sin resultados", lx, lyFin - 44 * s, { size: 12 * s, color: COL.tenue });
@@ -913,14 +935,18 @@ function pantallaBiblioteca(barra, altoTec) {
     info(["64.000 materiales PBR", "Toca uno para verlo en 3D."]);
   } else if (CATALOGO[bibTab]) {
     const C = CATALOGO[bibTab], cat = C.cat();
-    campo("buscar", lx, listaY, lw, 48 * s, "Buscar entre " + cat.count + " " + bibTab + "...");
+    campo("buscar", lx, listaY, lw, 48 * s, "Buscar entre " + cat.count + " " + (C.plural || bibTab) + "...");
     if (bibBusqueda !== campos.buscar) {
       bibBusqueda = campos.buscar;
       bibResultados = cat.lista(campos.buscar.trim() || C.inicial, 400).map((id) => cat.nombre(id));
       bibSel = 0; bibScroll = 0;
     }
     const sel = bibResultados[bibSel];
-    if (sel) prepararVista(bibTab, sel);
+    if (sel && bibTab === "interfaz") {
+      // la interfaz es 2D: se dibuja a la derecha (o arriba en vertical) en lugar de la vista 3D
+      if (horizontal) vistaInterfaz(sel, W * 0.52, ly, W * 0.48 - 16 * s, lyFin - 170 * s - ly);
+      else vistaInterfaz(sel, lx, ly, lw, listaY - ly - 14 * s);
+    } else if (sel) prepararVista(bibTab, sel);
     lista(bibResultados, () => {}, "Insertar en el código", (n) => insertarEnCodigo(C.codigo(n)), true);
     const textos = {
       objetos: ["Objetos listos: árboles, casas, robots, cofres...", "31 familias × 8 formas × 12 temas × 5 tamaños × 4 estilos"],
@@ -928,6 +954,7 @@ function pantallaBiblioteca(barra, altoTec) {
       texturas: ["Texturas generadas por el motor (64×64)", "24 patrones × 16 paletas × 5 escalas × 4 variantes"],
       fisicas: ["Comportamientos físicos listos (la pelota cae cada 3 s)", "24 tipos × 8 masas × 6 rebotes × 6 gravedades × 4 fricciones"],
       efectos: ["Efectos de partículas", "30 tipos × 12 colores × 5 tamaños × 4 cantidades"],
+      interfaz: ["Widgets con el estilo de Nioro Box: relojes, tiempo, música...", "16 widgets × 4 temas × 4 aspectos × 8 colores · toca los botones para probarlos"],
     };
     info(textos[bibTab]);
   } else if (bibTab === "sonidos") {

@@ -26,13 +26,10 @@ function entrada(i, desde) {
 }
 
 // Rectangulo con esquinas redondeadas.
+// Rectangulo con esquinas redondeadas (suave, sin dientes: ui.roundRect del motor).
 function rrect(x, y, w, h, r, color) {
-  r = Math.max(0, Math.min(r, w / 2, h / 2));
-  if (r < 1) { ui.rect(x, y, w, h, color); return; }
-  ui.rect(x + r, y, w - 2 * r, h, color);
-  ui.rect(x, y + r, r, h - 2 * r, color);
-  ui.rect(x + w - r, y + r, r, h - 2 * r, color);
-  for (const [cx, cy] of [[x + r, y + r], [x + w - r, y + r], [x + r, y + h - r], [x + w - r, y + h - r]]) ui.circle(cx, cy, r, color);
+  if (w <= 0 || h <= 0) return;
+  ui.roundRect(x, y, w, h, Math.max(0, Math.min(r, w / 2, h / 2)), color);
 }
 
 const conAlfa = (c, a) => [c[0], c[1], c[2], (c[3] === undefined ? 1 : c[3]) * a];
