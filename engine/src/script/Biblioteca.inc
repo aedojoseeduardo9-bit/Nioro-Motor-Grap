@@ -823,10 +823,582 @@ R"NB(    ["Aura", { rate: 25, speed: 0.6, direction: [0, 1, 0], spread: 0.1, siz
   }
 
   // ===========================================================================
-  const cats = { objetos: objetosCat, animaciones: animCat, texturas: texCat, fisicas: fisCat, efectos: efCat };
+  // INTERFAZ: el estilo de Nioro Box (el panel de escritorio de Nioro Launcher)
+  // Tarjetas oscuras de esquinas suaves, titulos pequenos de color, numeros grandes y finos,
+  // anillos, barras, botones redondos, iconos hechos con formas y fondo violeta con halo.
+  // Se usa directo (estilo.tarjeta, estilo.anillo...) o con widgets completos de la biblioteca:
+  //   biblioteca.dibujar("Reloj/Violeta/Original/Morado", x, y, ancho, alto)
+  // ===========================================================================
+  const hex = (h, a) => {
+    const v = parseInt(String(h).replace("#", ""), 16);
+    return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255, a === undefined ? 1 : a];
+  };
+  const alfa = (c, a) => [c[0], c[1], c[2], (c[3] === undefined ? 1 : c[3]) * a];
+  const mezclar = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t,
+    (a[3] === undefined ? 1 : a[3]) + ((b[3] === undefined ? 1 : b[3]) - (a[3] === undefined ? 1 : a[3])) * t];
+  const lim = (v) => Math.max(0, Math.min(1, v));
+  const TEMAS_UI = [
+    ["Violeta", "#140E20", "#07060C", 0.14],
+    ["Negro", "#000000", "#000000", 0],
+    ["Azul noche", "#0B1330", "#04070F", 0.10],
+    ["Grafito", "#17191D", "#0B0C0E", 0.05],
+  ];
+  const ASPECTOS = ["Original", "Redondeado", "Plano", "Contenido"];
+  const ACENTOS = [["Morado", "#8B5CF6"], ["Rosa", "#F472B6"], ["Azul", "#60A5FA"], ["Cian", "#22D3EE"],
+    ["Verde", "#34D399"], ["Naranja", "#FB923C"], ["Amarillo", "#FFC857"], ["Rojo", "#F87171"]];
+  const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+  const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+  const dos = (n) => (n < 10 ? "0" : "") + n;
+  const elegir = (lista, x, def) => {
+    if (typeof x === "number") return Math.max(0, Math.min(lista.length - 1, x | 0));
+    if (x === undefined || x === null) return def;
+    const k = norm(x);
+    const i = lista.findIndex((v) => norm(Array.isArray(v) ? v[0] : v) === k);
+    return i >= 0 ? i : def;
+  };
+
+  const E = {
+    colores: {
+      texto: hex("F1EFF8"), sub: hex("E6E3F0", 0.65), tenue: hex("E6E3F0", 0.44),
+      tarjeta: [1, 1, 1, 0.055], borde: [1, 1, 1, 0.09], pista: [1, 1, 1, 0.12],
+      azul: hex("8AB4FF"), amarillo: hex("FFC857"), verde: hex("4ADE80"), morado: hex("B28DFF"), cian: hex("22D3EE"),
+      naranja: hex("FB923C"), rosa: hex("F472B6"), rojo: hex("F87171"), menta: hex("5EEAD4"), blanco: [1, 1, 1, 1],
+    },
+    temas: TEMAS_UI.map((t) => t[0]), aspectos: ASPECTOS, acentos: ACENTOS.map((a) => a[0]),
+    tema: 0, aspecto: 0, acento: hex("8B5CF6"), s: 1,
+  };
+  // escala de los tamanos (textos, margenes): sin numero, 1 en una pantalla de 720 px (la medida menor).
+  // Si nunca se llama, la biblioteca la calcula sola en cada widget.
+  let escalaFija = false;
+  E.escala = (v) => {
+    escalaFija = true;
+    return (E.s = typeof v === "number" ? v : Math.max(0.5, Math.min(nioro.width, nioro.height) / 720));
+  };
+  // tema, aspecto y acento por nombre o numero: estilo.usar({ tema: "Negro", acento: "Cian" })
+  E.usar = (o) => {
+    o = o || {};
+    if (o.tema !== undefined) E.tema = elegir(TEMAS_UI, o.tema, E.tema);
+    if (o.aspecto !== undefined) E.aspecto = elegir(ASPECTOS, o.aspecto, E.aspecto);
+    if (o.acento !== undefined) E.acento = Array.isArray(o.acento) ? o.acento : hex(ACENTOS[elegir(ACENTOS, o.acento, 0)][1]);
+    return E;
+  };
+  const tocadoEn = (x, y, w, h) => input.newTouches.some((t) => t.x >= x && t.x <= x + w && t.y >= y && t.y <= y + h);
+  const pulsadoEn = (x, y, w, h) => input.touches.some((t) => t.x >= x && t.x <= x + w && t.y >= y && t.y <= y + h);
+  E.tocado = tocadoEn;
+  E.pulsado = pulsadoEn;
+
+  // ---- fondo, tarjetas y textos
+  // fondo del tema en toda la pantalla, o en un rectangulo (x, y, w, h, radio)
+  E.fondo = (tema, x, y, w, h, radio) => {
+    const t = TEMAS_UI[tema === undefined || tema === null ? E.tema : elegir(TEMAS_UI, tema, E.tema)];
+    if (x === undefined) { x = 0; y = 0; w = nioro.width; h = nioro.height; radio = 0; }
+    ui.roundRect(x, y, w, h, radio || 0, hex(t[1]), { color2: hex(t[2]) });
+    if (t[3] <= 0) return;
+    if (radio === 0 && x === 0 && y === 0) ui.glow(w * 0.12, h * 0.05, Math.max(w, h) * 0.75, alfa(E.acento, t[3]));
+    else ui.glow(x + w * 0.3, y + h * 0.3, Math.min(w, h) * 0.55, alfa(E.acento, t[3] * 0.8));
+  };
+  E.radio = (aspecto) => [16, 24, 6, 0][aspecto === undefined ? E.aspecto : aspecto] * E.s;
+  E.tarjeta = (x, y, w, h, o) => {
+    o = o || {};
+    const asp = o.aspecto === undefined ? E.aspecto : elegir(ASPECTOS, o.aspecto, E.aspecto);
+    if (asp === 3) return;
+    const r = o.radio === undefined ? E.radio(asp) : o.radio;
+    ui.roundRect(x, y, w, h, r, o.color || [1, 1, 1, asp === 1 ? 0.078 : asp === 2 ? 0.063 : 0.055]);
+    if (asp === 0) ui.roundRect(x, y, w, h, r, E.colores.borde, { border: Math.max(1, E.s) });
+  };
+  // titulo pequeno en mayusculas y espaciado; devuelve la y donde empieza el contenido
+  E.titulo = (texto, x, y, color, o) => {
+    o = o || {};
+    const size = (o.size || 11) * E.s;
+    ui.text(String(texto).toUpperCase(), x, y, { size, font: "negrita", spacing: 0.9, color: color || E.acento, align: o.align });
+    if (o.derecha) ui.text(String(o.derecha), x + (o.ancho || 0), y, { size, font: "normal", color: E.colores.tenue, align: "right" });
+    return y + size * 2.2;
+  };
+  // ancho de un texto con la fuente lineal
+  E.medir = (texto, size, font, spacing) => ui.textWidth(String(texto), size, { font: font || "normal", spacing: spacing || 0 });
+  // recorta el texto con "…" para que quepa en "ancho" pixeles
+  E.recortar = (texto, ancho, size, font, spacing) => {
+    texto = String(texto);
+    if (ancho <= 0) return "";
+    if (E.medir(texto, size, font, spacing) <= ancho) return texto;
+    const letras = Array.from(texto);
+    let a = 0, b = letras.length;
+    while (a < b) {
+      const m = (a + b + 1) >> 1;
+      if (E.medir(letras.slice(0, m).join("").trimEnd() + "…", size, font, spacing) <= ancho) a = m; else b = m - 1;
+    }
+    return a > 0 ? letras.slice(0, a).join("").trimEnd() + "…" : "";
+  };
+  // tamano para que el texto quepa en "ancho" (sin pasar de "size")
+  E.ajustar = (texto, ancho, size, font, spacing) => {
+    const w = E.medir(texto, 100, font, spacing) / 100;
+    return w > 0 ? Math.min(size, ancho / w) : size;
+  };
+  // o = { size, font, color, align, spacing, ancho } (con ancho, recorta con "…" lo que no quepa)
+  E.texto = (texto, x, y, o) => {
+    o = o || {};
+    const size = (o.size || 15) * E.s, font = o.font || "normal", sp = o.spacing || 0;
+    const t = o.ancho ? E.recortar(texto, o.ancho, size, font, sp) : String(texto);
+    ui.text(t, x, y, { size, font, color: o.color || E.colores.texto, align: o.align, spacing: sp });
+  };
+  // numero grande y fino (como el reloj de Nioro Box); devuelve su ancho
+  E.numero = (texto, x, y, size, o) => {
+    o = o || {};
+    const sp = o.spacing === undefined ? -0.4 : o.spacing, font = o.font || "fina";
+    ui.text(String(texto), x, y, { size, font, color: o.color || E.colores.texto, align: o.align, spacing: sp });
+    return E.medir(texto, size, font, sp);
+  };
+
+  // ---- anillos, barras, graficas y puntos
+  E.anillo = (x, y, r, valor, color, o) => {
+    o = o || {};
+    const g = o.grosor || r * 0.14;
+    ui.ring(x, y, r, g, E.colores.pista);
+    ui.ring(x, y, r, g, color || E.acento, { value: lim(valor) });
+    if (o.texto !== undefined) ui.text(String(o.texto), x, y - r * 0.21, { size: r * 0.42, font: "normal", align: "center", color: E.colores.texto });
+  };
+  E.barra = (x, y, w, h, valor, color) => {
+    ui.roundRect(x, y, w, h, h / 2, E.colores.pista);
+    const v = lim(valor);
+    if (v > 0) ui.roundRect(x, y, Math.max(h, w * v), h, h / 2, color || E.acento);
+  };
+  E.grafica = (x, y, w, h, valores, color, o) => {
+    o = o || {};
+    const n = valores.length;
+    if (n < 2) return;
+    const max = o.max || Math.max(1e-6, ...valores), min = o.min || 0;
+    const c = color || E.acento;
+    const px = (i) => x + (w * i) / (n - 1);
+    const py = (v) => y + h - h * lim((v - min) / (max - min || 1));
+    // relleno: tiras verticales que se desvanecen hacia abajo
+    for (let i = 0; i < n - 1; ++i) {
+      const t = Math.min(py(valores[i]), py(valores[i + 1]));
+      ui.roundRect(px(i), t, px(i + 1) - px(i) + 0.5, y + h - t, 0, alfa(c, 0.22), { color2: alfa(c, 0) });
+    }
+    for (let i = 0; i < n - 1; ++i) ui.line(px(i), py(valores[i]), px(i + 1), py(valores[i + 1]), (o.grosor || 2) * E.s, c);
+  };
+  E.puntos = (n, actual, cx, y) => {
+    const g = 10 * E.s;
+    let total = 0;
+    const anchos = [];
+    for (let i = 0; i < n; ++i) { const f = 1 - Math.min(1, Math.abs(i - actual)); anchos.push((5 + 11 * f) * E.s); total += anchos[i]; }
+    let x = cx - (total + g * (n - 1) - 5 * E.s * (n - 1)) / 2;
+    for (let i = 0; i < n; ++i) {
+      const f = 1 - Math.min(1, Math.abs(i - actual));
+      ui.roundRect(x, y - 2.5 * E.s, anchos[i], 5 * E.s, 2.5 * E.s, mezclar([1, 1, 1, 0.25], [1, 1, 1, 0.9], f));
+      x += anchos[i] + g - 5 * E.s;
+    }
+  };
+
+  // ---- iconos hechos con formas (s = tamano)
+  E.icono = (nombre, x, y, s, color) => {
+    const c = color || E.colores.texto, k = norm(nombre);
+    const L = (x0, y0, x1, y1, g) => ui.line(x + x0 * s, y + y0 * s, x + x1 * s, y + y1 * s, (g || 0.12) * s, c);
+    const T = (x0, y0, x1, y1, x2, y2) => ui.triangle(x + x0 * s, y + y0 * s, x + x1 * s, y + y1 * s, x + x2 * s, y + y2 * s, c, 0.03 * s);
+)NB",
+R"NB(    const R = (x0, y0, w, h, r) => ui.roundRect(x + x0 * s, y + y0 * s, w * s, h * s, r * s, c);
+    switch (k) {
+      case "reproducir": case "play": T(-0.26, -0.38, 0.38, 0, -0.26, 0.38); break;
+      case "pausa": case "pause": R(-0.3, -0.36, 0.22, 0.72, 0.06); R(0.08, -0.36, 0.22, 0.72, 0.06); break;
+      case "anterior": T(0.3, -0.34, -0.2, 0, 0.3, 0.34); R(-0.34, -0.34, 0.12, 0.68, 0.05); break;
+      case "siguiente": T(-0.3, -0.34, 0.2, 0, -0.3, 0.34); R(0.22, -0.34, 0.12, 0.68, 0.05); break;
+      case "mas": L(-0.3, 0, 0.3, 0); L(0, -0.3, 0, 0.3); break;
+      case "menos": L(-0.3, 0, 0.3, 0); break;
+      case "cerrar": L(-0.26, -0.26, 0.26, 0.26); L(0.26, -0.26, -0.26, 0.26); break;
+      case "ok": L(-0.3, 0.02, -0.08, 0.24); L(-0.08, 0.24, 0.32, -0.2); break;
+      case "reiniciar":
+        ui.ring(x, y, 0.3 * s, 0.11 * s, c, { from: 60, value: 0.8 });
+        T(0.14, -0.38, 0.4, -0.28, 0.2, -0.08);
+        break;
+      case "buscar": ui.ring(x - 0.06 * s, y - 0.06 * s, 0.24 * s, 0.1 * s, c); L(0.12, 0.12, 0.34, 0.34, 0.12); break;
+      case "casa": T(-0.38, 0.0, 0, -0.36, 0.38, 0.0); R(-0.26, -0.02, 0.52, 0.36, 0.05); break;
+      case "corazon":
+        ui.circle(x - 0.16 * s, y - 0.1 * s, 0.19 * s, c); ui.circle(x + 0.16 * s, y - 0.1 * s, 0.19 * s, c);
+        T(-0.34, -0.02, 0.34, -0.02, 0, 0.36);
+        break;
+      case "estrella": {
+        const P = [], Q = [];
+        for (let i = 0; i < 5; ++i) {
+          const a = -Math.PI / 2 + i * TAU / 5, b = a + TAU / 10;
+          P.push([Math.cos(a) * 0.4, Math.sin(a) * 0.4]); Q.push([Math.cos(b) * 0.17, Math.sin(b) * 0.17]);
+        }
+        for (let i = 0; i < 5; ++i) {
+          const q0 = Q[(i + 4) % 5], q1 = Q[i];
+          T(P[i][0], P[i][1], q1[0], q1[1], q0[0], q0[1]);
+          T(0, 0, q0[0], q0[1], q1[0], q1[1]);
+        }
+        break;
+      }
+      case "rayo": T(0.08, -0.4, -0.22, 0.06, 0.04, 0.04); T(-0.04, -0.04, 0.22, -0.06, -0.08, 0.4); break;
+      case "arriba": L(0, 0.3, 0, -0.3); L(-0.22, -0.08, 0, -0.3); L(0.22, -0.08, 0, -0.3); break;
+      case "abajo": L(0, -0.3, 0, 0.3); L(-0.22, 0.08, 0, 0.3); L(0.22, 0.08, 0, 0.3); break;
+      case "izquierda": L(0.3, 0, -0.3, 0); L(-0.08, -0.22, -0.3, 0); L(-0.08, 0.22, -0.3, 0); break;
+      case "derecha": L(-0.3, 0, 0.3, 0); L(0.08, -0.22, 0.3, 0); L(0.08, 0.22, 0.3, 0); break;
+      case "comillas":
+        for (const dx of [-0.24, 0.22]) {
+          ui.circle(x + dx * s, y + 0.12 * s, 0.17 * s, c);
+          ui.line(x + (dx - 0.15) * s, y + 0.1 * s, x + (dx + 0.06) * s, y - 0.32 * s, 0.13 * s, c);
+        }
+        break;
+      case "nota": ui.circle(x - 0.1 * s, y + 0.22 * s, 0.13 * s, c); L(0.02, 0.22, 0.02, -0.3, 0.07); L(0.02, -0.3, 0.26, -0.2, 0.07); break;
+      default: ui.circle(x, y, 0.2 * s, c);
+    }
+  };
+  E.iconos = ["reproducir", "pausa", "anterior", "siguiente", "mas", "menos", "cerrar", "ok", "reiniciar", "buscar", "casa",
+    "corazon", "estrella", "rayo", "arriba", "abajo", "izquierda", "derecha", "nota", "comillas"];
+
+  // iconos del tiempo: "sol", "sol y nubes", "nubes", "niebla", "llovizna", "lluvia", "nieve", "tormenta"
+  const nube = (x, y, s, c) => {
+    ui.circle(x - 0.17 * s, y + 0.04 * s, 0.16 * s, c);
+    ui.circle(x + 0.03 * s, y - 0.06 * s, 0.22 * s, c);
+    ui.circle(x + 0.22 * s, y + 0.06 * s, 0.14 * s, c);
+    ui.roundRect(x - 0.33 * s, y + 0.02 * s, 0.69 * s, 0.18 * s, 0.09 * s, c);
+  };
+  const sol = (x, y, r) => {
+    const c = E.colores.amarillo;
+    ui.circle(x, y, r, c);
+    for (let i = 0; i < 8; ++i) {
+      const a = i * TAU / 8;
+      ui.line(x + Math.cos(a) * r * 1.45, y + Math.sin(a) * r * 1.45, x + Math.cos(a) * r * 1.9, y + Math.sin(a) * r * 1.9, r * 0.28, c);
+    }
+  };
+  const luna = (x, y, r) => ui.ring(x, y, r * 0.78, r * 0.44, hex("E5E7EB"), { from: 200, value: 0.6 });
+  E.tiempo = (tipo, x, y, s, dia) => {
+    const k = norm(tipo), d = dia !== false, claro = hex("DDE3EE"), oscuro = hex("9AA4B5"), lluvia = hex("60A5FA");
+    if (k === "sol") { if (d) sol(x, y, 0.2 * s); else luna(x, y, 0.3 * s); return; }
+    if (k === "sol y nubes") {
+      if (d) sol(x - 0.14 * s, y - 0.12 * s, 0.15 * s); else luna(x - 0.12 * s, y - 0.12 * s, 0.2 * s);
+      nube(x + 0.06 * s, y + 0.08 * s, 0.85 * s, claro);
+      return;
+    }
+    if (k === "niebla") { for (let i = 0; i < 3; ++i) ui.line(x - 0.34 * s + (i === 1 ? 0.08 * s : 0), y - 0.18 * s + i * 0.18 * s, x + 0.34 * s + (i === 1 ? 0.08 * s : 0), y - 0.18 * s + i * 0.18 * s, 0.07 * s, claro); return; }
+    if (k === "nubes") { nube(x, y, s, claro); return; }
+    nube(x, y - 0.12 * s, s, k === "lluvia" || k === "tormenta" ? oscuro : claro);
+    for (let i = 0; i < 3; ++i) {
+      const px = x - 0.2 * s + i * 0.2 * s, py = y + 0.22 * s;
+      if (k === "llovizna") ui.circle(px, py + 0.04 * s, 0.035 * s, lluvia);
+      else if (k === "lluvia") ui.line(px + 0.04 * s, py - 0.03 * s, px - 0.04 * s, py + 0.13 * s, 0.055 * s, lluvia);
+      else if (k === "nieve") ui.circle(px, py + 0.05 * s, 0.045 * s, [1, 1, 1, 1]);
+    }
+    if (k === "tormenta") {
+      const c = E.colores.amarillo;
+      ui.triangle(x + 0.04 * s, y + 0.04 * s, x - 0.1 * s, y + 0.24 * s, x + 0.01 * s, y + 0.24 * s, c);
+      ui.triangle(x + 0.01 * s, y + 0.18 * s, x + 0.14 * s, y + 0.18 * s, x - 0.06 * s, y + 0.42 * s, c);
+    }
+  };
+  E.tiempos = ["sol", "sol y nubes", "nubes", "niebla", "llovizna", "lluvia", "nieve", "tormenta"];
+
+  // ---- botones (devuelven true en el frame en que se tocan)
+  E.boton = (texto, x, y, w, h, o) => {
+    o = o || {};
+    const fondo = o.primario ? (o.color || E.acento) : [1, 1, 1, 0.1];
+    ui.roundRect(x, y, w, h, h / 2, fondo);
+    if (pulsadoEn(x, y, w, h)) ui.roundRect(x, y, w, h, h / 2, [1, 1, 1, 0.14]);
+    const size = Math.min(h * 0.38, (o.size || 14) * E.s);
+    ui.text(String(texto), x + w / 2, y + (h - size) / 2, { size, font: "media", align: "center", color: o.primario ? [1, 1, 1, 1] : E.colores.texto });
+    return tocadoEn(x, y, w, h);
+  };
+  // estilo: "suave" (por defecto), "acento" o "blanco"
+  E.botonRedondo = (icono, x, y, r, o) => {
+    o = o || {};
+    const est = o.estilo || "suave";
+    const fondo = est === "acento" ? (o.color || E.acento) : est === "blanco" ? hex("F4F2FA") : [1, 1, 1, 0.1];
+    ui.circle(x, y, r, fondo);
+    if (pulsadoEn(x - r, y - r, r * 2, r * 2)) ui.circle(x, y, r, [1, 1, 1, 0.16]);
+    E.icono(icono, x, y, r * 0.95, est === "acento" ? [1, 1, 1, 1] : est === "blanco" ? hex("15111F") : E.colores.texto);
+    return tocadoEn(x - r * 1.15, y - r * 1.15, r * 2.3, r * 2.3);
+  };
+  E.interruptor = (x, y, encendido, o) => {
+    o = o || {};
+    const s = E.s, w = 46 * s, h = 26 * s;
+    ui.roundRect(x, y, w, h, h / 2, encendido ? (o.color || E.acento) : [1, 1, 1, 0.18]);
+    ui.circle(encendido ? x + w - h / 2 : x + h / 2, y + h / 2, h * 0.38, [1, 1, 1, 1]);
+    return tocadoEn(x, y, w, h);
+  };
+
+  // ---- relojes y fechas (de la hora del dispositivo)
+  E.hora = (conSegundos) => {
+    const d = new Date();
+    return dos(d.getHours()) + ":" + dos(d.getMinutes()) + (conSegundos ? ":" + dos(d.getSeconds()) : "");
+  };
+  E.fecha = () => {
+    const d = new Date();
+    const dia = DIAS[d.getDay()];
+    return dia[0].toUpperCase() + dia.slice(1) + " " + d.getDate() + " de " + MESES[d.getMonth()];
+  };
+  // «son las» «dos» «y media» (de la madrugada / mañana / tarde / noche)
+  E.horaEnPalabras = () => {
+    const d = new Date();
+    const H = ["doce", "una", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once"];
+    let m5 = Math.round(d.getMinutes() / 5) * 5, h = d.getHours();
+    if (m5 === 60) { m5 = 0; h = (h + 1) % 24; }
+    const sh = m5 > 30 ? (h + 1) % 24 : h;
+    const M = { 0: "en punto", 5: "y cinco", 10: "y diez", 15: "y cuarto", 20: "y veinte", 25: "y veinticinco", 30: "y media",
+      35: "menos veinticinco", 40: "menos veinte", 45: "menos cuarto", 50: "menos diez", 55: "menos cinco" };
+    const parte = sh < 6 ? "de la madrugada" : sh < 12 ? "de la mañana" : sh < 14 ? "del mediodía" : sh < 21 ? "de la tarde" : "de la noche";
+    return { antes: sh % 12 === 1 ? "es la" : "son las", hora: H[sh % 12], minutos: M[m5], parte };
+  };
+
+  // ---- widgets completos (lo que muestra Nioro Box), con datos de ejemplo si no se dan
+  const WIDGETS = {
+    "Reloj": (x, y, w, h, d) => {
+      const s = E.s, p = 13 * s;
+      ui.circle(x + p + 4 * s, y + p + 6 * s, 3.5 * s, E.colores.verde);
+      E.texto(d.estado || "100 % · Cargando", x + p + 14 * s, y + p, { size: 11, color: E.colores.sub });
+      const rel = (E.medir("00:00", 100, "fina", -0.4) + 8 + E.medir("00", 30, "fina", -0.4)) / 100;
+      const big = Math.min((h - p * 2 - 60 * s) * 0.9, (w - p * 2) / rel);
+      const y0 = y + p + 26 * s + Math.max(0, (h - p * 2 - 60 * s) * 0.9 - big) * 0.4;
+      const ww = E.numero(E.hora(false), x + p, y0, big);
+      E.numero(dos(new Date().getSeconds()), x + p + ww + big * 0.08, y0, big * 0.3, { color: E.colores.sub });
+      E.texto(E.fecha(), x + p, y0 + big + 14 * s, { size: 14, color: E.colores.sub, ancho: w - p * 2 });
+    },
+    "Reloj analógico": (x, y, w, h) => {
+      const cx = x + w / 2, cy = y + h / 2, r = Math.min(w, h) / 2 - 12 * E.s, d = new Date();
+      for (let i = 0; i < 60; ++i) {
+        const a = i * TAU / 60, g = i % 5 === 0;
+        const r0 = r * (g ? 0.86 : 0.92);
+        ui.line(cx + Math.sin(a) * r0, cy - Math.cos(a) * r0, cx + Math.sin(a) * r * 0.97, cy - Math.cos(a) * r * 0.97, r * (g ? 0.028 : 0.011), g ? E.colores.texto : E.colores.tenue);
+      }
+      const sec = d.getSeconds(), min = d.getMinutes() + sec / 60, hr = (d.getHours() % 12) + min / 60;
+      const aguja = (ang, largo, grosor, c, cola) => {
+        const a = ang * TAU;
+        ui.line(cx - Math.sin(a) * (cola || 0), cy + Math.cos(a) * (cola || 0), cx + Math.sin(a) * largo, cy - Math.cos(a) * largo, grosor, c);
+      };
+      aguja(hr / 12, r * 0.5, r * 0.06, E.colores.texto);
+      aguja(min / 60, r * 0.78, r * 0.04, E.colores.texto);
+      aguja(sec / 60, r * 0.86, r * 0.014, E.acento, r * 0.16);
+      ui.circle(cx, cy, r * 0.045, E.acento);
+    },
+    "Reloj en palabras": (x, y, w, h) => {
+      const s = E.s, p = 16 * s, t = E.horaEnPalabras();
+      const rel = (E.medir(t.hora, 100, "media") + E.medir(" " + t.minutos, 100, "ligera")) / 100;
+      const big = Math.min(h * 0.24, (w - p * 2) / rel);
+      let yy = y + h / 2 - big * 0.5 - 24 * s;
+      E.texto(t.antes, x + p, yy, { size: 16, color: E.colores.sub });
+      yy += 30 * s;
+      ui.text(t.hora, x + p, yy, { size: big, font: "media", color: E.acento });
+      ui.text(" " + t.minutos, x + p + E.medir(t.hora, big, "media"), yy, { size: big, font: "ligera", color: E.colores.texto });
+      E.texto(t.parte + " · " + E.fecha().toLowerCase(), x + p, yy + big + 20 * s, { size: 13, color: E.colores.tenue, ancho: w - p * 2 });
+    },
+    "Calendario": (x, y, w, h) => {
+      const s = E.s, p = 13 * s, d = new Date();
+      const top = E.titulo(MESES[d.getMonth()] + " " + d.getFullYear(), x + p, y + p, E.colores.rosa);
+      const primero = (new Date(d.getFullYear(), d.getMonth(), 1).getDay() + 6) % 7;
+      const dias = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+      const gw = (w - p * 2) / 7, gh = (y + h - p * 0.5 - top) / 7, sz = Math.min(gh * 0.42, gw * 0.36);
+      "LMXJVSD".split("").forEach((l, i) => ui.text(l, x + p + gw * (i + 0.5), top + gh * 0.3, { size: sz * 0.85, font: "media", align: "center", color: E.colores.tenue }));
+      for (let k = 0; k < 42; ++k) {
+        const n = k - primero + 1;
+        if (n < 1 || n > dias) continue;
+        const cx = x + p + gw * (k % 7 + 0.5), cy = top + gh * (Math.floor(k / 7) + 1.5);
+        const hoy = n === d.getDate();
+        const cel = Math.min(gw, gh) * 0.84;
+        if (hoy) ui.roundRect(cx - cel / 2, cy - cel / 2, cel, cel, cel * 0.3, E.acento);
+)NB",
+R"NB(        ui.text(String(n), cx, cy - sz * 0.5, { size: sz, font: hoy ? "media" : "normal", align: "center", color: hoy ? [1, 1, 1, 1] : k % 7 >= 5 ? mezclar(E.acento, [1, 1, 1, 1], 0.35) : E.colores.texto });
+      }
+    },
+    "Progreso": (x, y, w, h) => {
+      const s = E.s, p = 13 * s, d = new Date();
+      let yy = E.titulo("Progreso", x + p, y + p, E.colores.morado);
+      const seg = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+      const dim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+      const inicio = new Date(d.getFullYear(), 0, 1), diaAno = Math.floor((d - inicio) / 86400000);
+      const filas = [["Día", seg / 86400], ["Semana", (((d.getDay() + 6) % 7) * 86400 + seg) / 604800],
+        ["Mes", ((d.getDate() - 1) * 86400 + seg) / (dim * 86400)], ["Año", (diaAno * 86400 + seg) / (365 * 86400)]];
+      const fh = (y + h - p - yy) / 4;
+      for (const [n, v] of filas) {
+        E.texto(n, x + p, yy, { size: 12, color: E.colores.sub });
+        E.texto(Math.floor(v * 100) + " %", x + w - p, yy, { size: 12, align: "right" });
+        E.barra(x + p, yy + 18 * s, w - p * 2, 6 * s, v);
+        yy += fh;
+      }
+    },
+    "Batería": (x, y, w, h, d) => {
+      const s = E.s, p = 13 * s, v = d.valor === undefined ? 0.82 : d.valor;
+      const top = E.titulo("Batería", x + p, y + p, E.colores.verde);
+      const r = Math.min((y + h - top - 40 * s) * 0.46, w * 0.3);
+      const cy = top + r + 6 * s;
+      E.anillo(x + w / 2, cy, r, v, v < 0.15 ? E.colores.rojo : v < 0.3 ? E.colores.amarillo : E.colores.verde, { texto: Math.round(v * 100) + " %" });
+      E.texto(d.estado || "Cargando · 25 °C", x + w / 2, cy + r + 18 * s, { size: 12, align: "center", color: E.colores.sub });
+    },
+    "Estadística": (x, y, w, h, d) => {
+      const s = E.s, p = 13 * s;
+      const top = E.titulo(d.titulo || "Memoria", x + p, y + p, E.colores.morado);
+      const big = Math.min(40 * s, (y + h - top) * 0.36);
+      const ww = E.numero(d.valor || "3,1", x + p, top, big, { font: "ligera", spacing: 0 });
+      E.texto(d.unidad || "GB / 8 GB", x + p + ww + 6 * s, top + big - 12 * s, { size: 12, color: E.colores.sub });
+      const vals = d.valores || Array.from({ length: 40 }, (_, i) => 0.5 + 0.25 * Math.sin(i * 0.35 + nioro.time) + 0.1 * Math.sin(i * 1.3));
+      E.grafica(x + p * 0.5, top + big + 10 * s, w - p, y + h - (top + big + 10 * s) - p * 0.5, vals, E.colores.morado, { max: 1 });
+    },
+    "Música": (x, y, w, h, d) => {
+      const s = E.s, p = 13 * s, art = Math.min(h - p * 2, w * 0.42);
+      ui.roundRect(x + p, y + p, art, art, 12 * s, [1, 1, 1, 0.08]);
+      E.icono("nota", x + p + art / 2, y + p + art / 2, art * 0.55, E.colores.rosa);
+      const x0 = x + p * 2 + art, mw = x + w - p - x0;
+      E.titulo(d.app || "Ahora suena", x0, y + p, E.colores.rosa);
+      E.texto(d.titulo || "Midnight Circuit", x0, y + p + 26 * s, { size: 17, font: "media", ancho: mw });
+      E.texto(d.artista || "Neon Harbor", x0, y + p + 52 * s, { size: 13, color: E.colores.sub, ancho: mw });
+      const br = Math.min(22 * s, h * 0.14), by = y + h - p - br, bx = x0 + mw / 2;
+      E.barra(x0, by - br - 22 * s, mw, 3 * s, d.progreso === undefined ? 0.62 : d.progreso, E.colores.texto);
+      let toque = null;
+      if (E.botonRedondo("anterior", bx - br * 2.6, by, br * 0.75)) toque = "anterior";
+      if (E.botonRedondo(d.sonando === false ? "reproducir" : "pausa", bx, by, br, { estilo: "blanco" })) toque = "reproducir";
+      if (E.botonRedondo("siguiente", bx + br * 2.6, by, br * 0.75)) toque = "siguiente";
+      return toque;
+    },
+    "Tiempo": (x, y, w, h, d) => {
+      const s = E.s, p = 13 * s;
+      const top = E.titulo("Tiempo", x + p, y + p, E.colores.amarillo, { derecha: d.lugar || "Santiago", ancho: w - p * 2 });
+      const alto = y + h - p - top, estrecho = w < 320 * s;
+      // en tarjetas estrechas el texto va debajo del icono y la temperatura
+      const ih = estrecho ? Math.min(alto * 0.5, w * 0.34, 110 * s) : Math.min(alto, w * 0.3, 120 * s);
+      const cy = estrecho ? top + ih / 2 + 4 * s : top + alto / 2;
+      E.tiempo(d.cielo || "sol y nubes", x + p + ih / 2, cy, ih);
+      const big = Math.min(ih * 0.62, 44 * s);
+      const ww = E.numero((d.temperatura === undefined ? 22 : d.temperatura) + "°", x + p * 1.6 + ih, cy - big / 2, big, { font: "ligera", spacing: 0 });
+      const tx = estrecho ? x + p : x + p * 1.6 + ih + ww + 16 * s, ty = estrecho ? cy + ih / 2 + 10 * s : cy - big / 2 + 2 * s;
+      const ancho = x + w - p - tx;
+      E.texto(d.descripcion || "Parcialmente nublado", tx, ty, { size: 14, font: "media", ancho });
+      E.texto(d.detalle || "Máx 26° · Mín 12°", tx, ty + 24 * s, { size: 12, color: E.colores.sub, ancho });
+    },
+    "Próximas horas": (x, y, w, h, d) => {
+      const s = E.s, p = 13 * s;
+      const top = E.titulo("Próximas horas", x + p, y + p, E.colores.amarillo);
+      const n = Math.max(3, Math.min(10, Math.floor((w - p * 2) / (48 * s))));
+      const cw = (w - p * 2) / n, cy = top + (y + h - p - top) / 2, ic = Math.min(cw * 0.7, (y + h - top) * 0.36);
+      const cielos = d.cielos || ["sol", "sol", "sol y nubes", "nubes", "lluvia", "lluvia", "nubes", "sol y nubes", "sol", "sol"];
+      const h0 = new Date().getHours();
+      for (let i = 0; i < n; ++i) {
+        const cx = x + p + cw * (i + 0.5);
+        E.texto(i ? dos((h0 + i) % 24) : "Ahora", cx, cy - ic / 2 - 18 * s, { size: 11, align: "center", color: E.colores.tenue });
+        E.tiempo(cielos[i % cielos.length], cx, cy, ic, (h0 + i) % 24 > 6 && (h0 + i) % 24 < 20);
+        E.texto((18 + Math.round(4 * Math.sin(i * 0.6))) + "°", cx, cy + ic / 2 + 8 * s, { size: 13, align: "center", font: "media" });
+      }
+    },
+    "Temporizador": (x, y, w, h, d) => {
+      const s = E.s, p = 13 * s;
+      const top = E.titulo("Temporizador", x + p, y + p, E.colores.morado);
+      const r = Math.min((y + h - p - top) * 0.44, w * 0.2), cx = x + p + r + 4 * s, cy = top + (y + h - p - top) / 2;
+      const v = d.valor === undefined ? 0.7 : d.valor;
+      E.anillo(cx, cy, r, v, E.acento, { grosor: r * 0.12 });
+      E.numero(d.texto || "4:12", cx, cy - r * 0.25, r * 0.5, { align: "center", font: "ligera", spacing: 0 });
+      let toque = null;
+      const ax = cx + r + p, aw = x + w - p - ax, ch = Math.min(32 * s, (y + h - p - top) / 3 - 6 * s);
+      ["1 min", "5 min", "10 min", "25 min"].forEach((t, i) => {
+        const bx = ax + (i % 2) * (aw / 2 + 3 * s), byy = cy - ch - 3 * s + Math.floor(i / 2) * (ch + 6 * s);
+        if (E.boton(t, bx, byy, aw / 2 - 3 * s, ch, { size: 12 })) toque = t;
+      });
+      return toque;
+    },
+    "Contador": (x, y, w, h, d) => {
+      const s = E.s, p = 13 * s;
+      const top = E.titulo("Contador", x + p, y + p, E.colores.morado);
+      const br = Math.min(20 * s, (y + h - top) * 0.15);
+      E.numero(String(d.valor === undefined ? 7 : d.valor), x + w / 2, top + 4 * s, Math.min(56 * s, (y + h - top) * 0.45), { align: "center", color: E.acento, font: "ligera" });
+      let toque = null;
+      if (E.botonRedondo("menos", x + w / 2 - br * 1.5, y + h - p - br, br)) toque = "menos";
+      if (E.botonRedondo("mas", x + w / 2 + br * 1.5, y + h - p - br, br, { estilo: "acento" })) toque = "mas";
+      return toque;
+    },
+    "Lista": (x, y, w, h, d) => {
+      const s = E.s, p = 13 * s, items = d.items || ["Beber agua", "Estirarse", "Ordenar el escritorio"], hechos = d.hechos || [true, false, false];
+      let yy = E.titulo("Lista de hoy", x + p, y + p, E.colores.morado, { derecha: hechos.filter(Boolean).length + "/" + items.length, ancho: w - p * 2 });
+      const fh = 34 * s;
+      let toque = null;
+      items.forEach((t, i) => {
+        if (yy + fh > y + h - p * 0.3) return;
+        ui.roundRect(x + p * 0.5, yy, w - p, fh - 4 * s, 8 * s, [1, 1, 1, 0.04]);
+        const cs = 16 * s, cx = x + p, cy = yy + (fh - 4 * s - cs) / 2;
+        if (hechos[i]) { ui.roundRect(cx, cy, cs, cs, 4 * s, E.acento); E.icono("ok", cx + cs / 2, cy + cs / 2, cs * 0.9, [1, 1, 1, 1]); }
+        else ui.roundRect(cx, cy, cs, cs, 4 * s, [1, 1, 1, 0.4], { border: 1.5 * s });
+        E.texto(t, cx + cs + 10 * s, cy + cs / 2 - 7 * s, { size: 14, color: hechos[i] ? E.colores.tenue : E.colores.texto, ancho: x + w - p - (cx + cs + 10 * s) });
+        if (tocadoEn(x, yy, w, fh)) toque = i;
+        yy += fh;
+      });
+      return toque;
+    },
+    "Nota": (x, y, w, h, d) => {
+      const s = E.s, p = 13 * s;
+      let yy = E.titulo("Nota", x + p, y + p, E.colores.amarillo);
+      const texto = d.texto || "Comprar pan · llamar a mamá · terminar el juego del motor";
+      const size = 15 * s, ancho = w - p * 2;
+      let linea = "";
+      for (const pw of String(texto).split(" ")) {
+        const prueba = (linea + " " + pw).trim();
+        if (linea && E.medir(prueba, size) > ancho) {
+          if (yy + size * 2.7 > y + h - p) { linea = prueba; break; }
+          ui.text(E.recortar(linea, ancho, size), x + p, yy, { size, font: "normal" });
+          yy += size * 1.7;
+          linea = pw;
+        } else linea = prueba;
+      }
+      if (linea && yy + size <= y + h - p) ui.text(E.recortar(linea, ancho, size), x + p, yy, { size, font: "normal" });
+    },
+    "Atajos": (x, y, w, h, d) => {
+      const s = E.s, p = 13 * s, iconos = d.iconos || ["casa", "buscar", "estrella", "corazon", "nota", "rayo"];
+      const n = iconos.length, cols = Math.max(1, Math.min(n, Math.floor((w - p) / (64 * s)))), filas = Math.ceil(n / cols);
+      const cw = (w - p * 2) / cols, chh = (h - p * 2) / filas, r = Math.min(cw, chh) * 0.36;
+      let toque = null;
+      iconos.forEach((ic, i) => {
+        const cx = x + p + cw * (i % cols + 0.5), cy = y + p + chh * (Math.floor(i / cols) + 0.5);
+        if (E.botonRedondo(ic, cx, cy, r, { estilo: i === 0 ? "acento" : "suave" })) toque = ic;
+      });
+      return toque;
+    },
+    "Frase": (x, y, w, h, d) => {
+      const s = E.s, p = 13 * s;
+      const f1 = d.frase || "Un viaje de mil millas", f2 = d.frase2 || "comienza con un solo paso.";
+      const fs = E.ajustar(f1.length > f2.length ? f1 : f2, w - p * 2, 18 * s, "ligera") / s;
+      const y0 = y + Math.max(p, (h - 110 * s) / 2);
+      E.icono("comillas", x + p + 14 * s, y0 + 14 * s, 28 * s, E.acento);
+      E.texto(f1, x + p, y0 + 40 * s, { size: fs, font: "ligera" });
+      E.texto(f2, x + p, y0 + 40 * s + fs * s * 1.7, { size: fs, font: "ligera" });
+      E.texto("— " + (d.autor || "Lao Tse"), x + p, y0 + 52 * s + fs * s * 3.4, { size: 12, color: E.colores.sub, ancho: w - p * 2 });
+    },
+  };
+  const NOMBRES_W = Object.keys(WIDGETS);
+  const interfazCat = catalogo([{ v: NOMBRES_W }, { v: TEMAS_UI.map((t) => t[0]) }, { v: ASPECTOS }, { v: ACENTOS.map((a) => a[0]) }]);
+  // Dibuja un widget de la biblioteca: "Reloj/Violeta/Original/Morado" (o su numero).
+  // Devuelve lo que se toco dentro (p. ej. "reproducir" en Música) o null.
+  function dibujar(nombre, x, y, w, h, datos) {
+    const id = resolver(interfazCat, nombre, "Widget");
+    const [wi, ti, ai, ci] = interfazCat.decode(id);
+    const antes = { tema: E.tema, aspecto: E.aspecto, acento: E.acento, s: E.s };
+    E.tema = ti; E.aspecto = ai; E.acento = hex(ACENTOS[ci][1]);
+    if (!escalaFija) E.s = Math.max(0.5, Math.min(nioro.width, nioro.height) / 720);
+    E.tarjeta(x, y, w, h);
+    let r = null;
+    try { r = WIDGETS[NOMBRES_W[wi]](x, y, w, h, datos || {}) || null; } finally { Object.assign(E, antes); }
+    return r;
+  }
+  E.widgets = NOMBRES_W;
+  // tamano recomendado de cada widget (en pixeles con escala 1)
+  const MEDIDAS_W = {
+    "Reloj": [380, 190], "Reloj analógico": [240, 240], "Reloj en palabras": [400, 200], "Calendario": [300, 290],
+    "Progreso": [280, 260], "Batería": [240, 260], "Estadística": [320, 220], "Música": [420, 200], "Tiempo": [380, 170],
+    "Próximas horas": [420, 180], "Temporizador": [360, 200], "Contador": [240, 220], "Lista": [320, 200],
+)NB",
+R"NB(    "Nota": [300, 200], "Atajos": [360, 170], "Frase": [340, 190],
+  };
+  E.tamano = (tipo) => {
+    const k = NOMBRES_W.find((n) => norm(n) === norm(tipo)) || NOMBRES_W[0];
+    return MEDIDAS_W[k].slice();
+  };
+  E.widget = (tipo, x, y, w, h, datos) => {
+    const k = NOMBRES_W.find((n) => norm(n) === norm(tipo)) || NOMBRES_W[0];
+    E.tarjeta(x, y, w, h);
+    return WIDGETS[k](x, y, w, h, datos || {}) || null;
+  };
+  g.estilo = E;
+  g.style = E;
+
+  // ===========================================================================
+  const cats = { objetos: objetosCat, animaciones: animCat, texturas: texCat, fisicas: fisCat, efectos: efCat, interfaz: interfazCat };
   Object.assign(B, {
-    objetos: objetosCat, animaciones: animCat, texturas: texCat, fisicas: fisCat, efectos: efCat,
-    get total() { return objetosCat.total + animCat.total + texCat.total + fisCat.total + efCat.total; },
+    objetos: objetosCat, animaciones: animCat, texturas: texCat, fisicas: fisCat, efectos: efCat, interfaz: interfazCat,
+    get total() { return objetosCat.total + animCat.total + texCat.total + fisCat.total + efCat.total + interfazCat.total; },
+    dibujar, draw: dibujar, estilo: E,
     crear: crearObjeto, create: crearObjeto,
     animar, animate: animar,
     textura, texture: textura,

@@ -48,6 +48,7 @@ typedef std::ptrdiff_t GLintptr;
 #define GL_PACK_ALIGNMENT 0x0D05
 #define GL_RENDERER 0x1F01
 #define GL_RGBA 0x1908
+#define GL_RGBA32F 0x8814
 #define GL_SRC_ALPHA 0x0302
 #define GL_STATIC_DRAW 0x88E4
 #define GL_STREAM_DRAW 0x88E0

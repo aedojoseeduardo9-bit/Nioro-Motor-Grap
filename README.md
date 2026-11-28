@@ -34,7 +34,10 @@ con OpenGL ES 3.0 y exportación directa a **APK de Android**.
 - **Física**: gravedad, rebotes, choques, suelo, triggers y rayos.
 - **Interfaz**: fuente propia con tildes y ñ, botones, imágenes, joystick táctil, multitáctil.
 - **Guardar datos**: récords y progreso con `storage`.
-- **Biblioteca de 113.568 elementos**: objetos, animaciones, texturas, físicas y efectos ([docs/biblioteca.md](docs/biblioteca.md)).
+- **Biblioteca de 115.616 elementos**: objetos, animaciones, texturas, físicas, efectos y widgets de interfaz
+  con el estilo de Nioro Box ([docs/biblioteca.md](docs/biblioteca.md)).
+- **Interfaz suave**: tarjetas con esquinas redondeadas, anillos, líneas, halos y una fuente fina para
+  números grandes, sin dientes a cualquier tamaño (ejemplo: [`examples/panel`](examples/panel/main.js)).
 - **Compilar APK dentro de la app**, sin Android Studio (compilador y firmador de APK propios).
 - **Asistente Nioro IA** (Claude Opus 5.5) en un globo flotante animado.
 - **Animaciones** en toda la app y biblioteca `anim` (curvas, resortes, transiciones) para tus juegos.
@@ -136,6 +139,6 @@ tests/             pruebas
 - [Biblioteca de materiales](docs/materiales.md)
 - [Android y APK](docs/android.md)
 - [Mis juegos y el motor](docs/mis-juegos.md)
-- [Biblioteca (113.568 elementos)](docs/biblioteca.md)
+- [Biblioteca (115.616 elementos)](docs/biblioteca.md)
 - [Pedidos para la biblioteca](docs/pedidos.md)
 - [Hoja de ruta](docs/roadmap.md)

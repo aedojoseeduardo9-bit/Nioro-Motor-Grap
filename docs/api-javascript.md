@@ -128,6 +128,29 @@ Más funciones de interfaz:
 La fuente es **propia** (dibujada a mano en `engine/src/render/FontData.inc`, 5×9 píxeles) y tiene
 tildes, `ñ`, `ü`, `¿`, `¡` y símbolos como `♥ ★ • ← → ↑ ↓`. Se puede editar cambiando `#` y `.`.
 
+### Formas suaves y fuente fina
+
+Se calculan por distancia en la GPU: los bordes salen lisos a cualquier tamaño.
+
+| | |
+|---|---|
+| `ui.roundRect(x, y, ancho, alto, radio, color, {border, color2})` | tarjeta con esquinas redondeadas; `border` = solo el borde (grosor); `color2` = degradado hacia abajo |
+| `ui.ring(x, y, radio, grosor, color, {value, from})` | anillo o arco: `value` 0..1, `from` en grados (0 = arriba) |
+| `ui.line(x1, y1, x2, y2, grosor, color)` | línea con puntas redondas |
+| `ui.triangle(x1, y1, x2, y2, x3, y3, color, redondeo)` | triángulo relleno |
+| `ui.glow(x, y, radio, color)` | halo de luz que se desvanece |
+| `ui.text(t, x, y, {font: "fina", spacing})` | fuente lineal: `"fina"`, `"ligera"`, `"normal"`, `"media"`, `"negrita"` (o un número de grosor); `spacing` = separación extra |
+| `ui.textWidth(t, size, {font, spacing})` | ancho con la fuente lineal (sin `font`, con la de píxeles) |
+
+La fuente lineal es la misma fuente de píxeles unida con trazos (y números curvos hechos a mano):
+es proporcional, pero los números miden todos lo mismo para que un reloj no se mueva.
+
+```js
+ui.roundRect(20, 20, 360, 180, 16, [1, 1, 1, 0.06]);
+ui.ring(110, 110, 60, 9, [0.55, 0.36, 0.96], { value: 0.7 });
+ui.text("20:31", 200, 60, { size: 64, font: "fina" });
+```
+
 ## Guardar datos
 
 ```js
@@ -250,7 +273,7 @@ anim.progress(inicio, 0.4, retraso)        // 0..1 desde un momento dado
 
 ## Biblioteca (`biblioteca`)
 
-Más de **113.000 elementos** listos, todos generados por el motor (ver [biblioteca.md](biblioteca.md)):
+Más de **115.000 elementos** listos, todos generados por el motor (ver [biblioteca.md](biblioteca.md)):
 
 ```js
 const arbol = biblioteca.crear("Árbol/Pino/Otoño/Grande", { position: [2, 0, 0] });   // objeto
@@ -258,6 +281,7 @@ biblioteca.animar(arbol, "Balancear/Lenta/Suave");          // animación (objet
 cubo.setImage(biblioteca.textura("Ladrillos/Fuego"));        // textura generada
 biblioteca.aplicarFisica(pelota, "Pelota de goma/Luna");     // física
 biblioteca.efecto("Fuegos artificiales/Oro", [0, 3, 0]);     // efecto de partículas
+biblioteca.dibujar("Reloj/Violeta/Original/Morado", 20, 20, 380, 190);  // widget de interfaz (en onUpdate)
 biblioteca.objetos.lista("robot", 20)                         // buscar (ids)
 biblioteca.objetos.nombre(id)                                 // nombre completo
 biblioteca.buscar("fuego")                                    // en todas las categorías
@@ -266,6 +290,44 @@ biblioteca.buscar("fuego")                                    // en todas las ca
 Los nombres pueden ser parciales y sin tildes: `"arbol otono grande"` funciona. Los objetos
 son grupos de piezas: `obj.setPosition()`, `obj.setRotation()`, `obj.setScale()`, `obj.position.x`,
 `obj.addBody({...})`, `obj.onCollide(fn)`, `obj.destroy()`.
+
+## Estilo Nioro Box (`estilo`)
+
+Piezas para hacer interfaces con la estética del panel Nioro Box (también como `style`). Los
+widgets completos se dibujan con `biblioteca.dibujar(...)` (ver [biblioteca.md](biblioteca.md#interfaz-estilo-nioro-box)).
+
+| | |
+|---|---|
+| `estilo.usar({tema, aspecto, acento})` | por nombre o número: `"Negro"`, `"Plano"`, `"Cian"`... |
+| `estilo.escala(n)` | tamaño de textos y márgenes (sin número: según la pantalla) |
+| `estilo.fondo(tema, x, y, ancho, alto, radio)` | fondo del tema (sin rectángulo: toda la pantalla) |
+| `estilo.tarjeta(x, y, ancho, alto, {aspecto, radio, color})` | tarjeta del aspecto actual |
+| `estilo.titulo(texto, x, y, color, {size, derecha, ancho})` | título pequeño en mayúsculas; devuelve dónde empieza el contenido |
+| `estilo.texto(texto, x, y, {size, font, color, align, ancho})` | texto; con `ancho` recorta con "…" |
+| `estilo.numero(texto, x, y, size, {font, color, align})` | número grande y fino; devuelve su ancho |
+| `estilo.anillo(x, y, radio, valor, color, {grosor, texto})` | anillo de progreso |
+| `estilo.barra(x, y, ancho, alto, valor, color)` | barra de progreso |
+| `estilo.grafica(x, y, ancho, alto, valores, color, {max, min})` | gráfica de línea con relleno |
+| `estilo.puntos(n, actual, x, y)` | puntos de página (`actual` puede ser decimal) |
+| `estilo.icono(nombre, x, y, tamaño, color)` | iconos hechos con formas (`estilo.iconos`) |
+| `estilo.tiempo(cielo, x, y, tamaño, dia)` | iconos del tiempo (`estilo.tiempos`) |
+| `estilo.boton(texto, x, y, ancho, alto, {primario})` | botón píldora; `true` al tocarlo |
+| `estilo.botonRedondo(icono, x, y, radio, {estilo})` | `"suave"`, `"acento"` o `"blanco"` |
+| `estilo.interruptor(x, y, encendido)` | interruptor; `true` al tocarlo |
+| `estilo.hora()`, `estilo.fecha()`, `estilo.horaEnPalabras()` | textos de reloj en español |
+| `estilo.recortar(t, ancho, size, font)`, `estilo.ajustar(...)`, `estilo.medir(...)` | medir y encajar textos |
+| `estilo.colores`, `estilo.acento` | colores del estilo (`texto`, `sub`, `tenue`, `azul`, `amarillo`...) |
+
+```js
+nioro.onUpdate(() => {
+  estilo.usar({ tema: "Azul noche", acento: "Cian" });
+  estilo.fondo();
+  estilo.tarjeta(20, 20, 300, 150);
+  const y = estilo.titulo("Batería", 34, 34, estilo.colores.verde);
+  estilo.anillo(90, y + 45, 40, 0.8, estilo.colores.verde, { texto: "80 %" });
+  if (estilo.botonRedondo("reproducir", 240, y + 45, 26, { estilo: "blanco" })) audio.play("click");
+});
+```
 
 ## Internet (`net`)
 

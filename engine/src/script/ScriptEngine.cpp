@@ -224,11 +224,50 @@ const char* kPrelude = R"JS(
   // ---------------------------------------------------------------- Interfaz
   const ALIGN = { left: 0, center: 1, right: 2 };
   const sticks = {};
+  // grosor de la fuente lineal por nombre
+  const WEIGHT = { fina: 0.32, thin: 0.32, ligera: 0.45, light: 0.45, normal: 0.62, regular: 0.62, media: 0.8, negrita: 1.0, bold: 1.0 };
   const ui = {
+    // o.font: "pixel" (por defecto) o la fuente lineal: "fina", "ligera", "normal", "media", "negrita"
+    // (o un numero = grosor). o.spacing = separacion extra entre letras (pixeles de fuente).
     text(t, x, y, o) {
       o = o || {};
       const c = toColor(o.color);
+      const f = o.font, w = typeof f === "number" ? f : WEIGHT[f];
+      if (w !== undefined) {
+        n.uiTextLine(String(t), x, y, o.size || 24, c[0], c[1], c[2], c[3], ALIGN[o.align] || 0, w, o.spacing || 0);
+        return;
+      }
       n.uiText(String(t), x, y, o.size || 24, c[0], c[1], c[2], c[3], ALIGN[o.align] || 0, !!o.shadow);
+    },
+    // Rectangulo con esquinas redondeadas. o = { border: grosor (solo el borde), color2: color de abajo (degradado) }
+    roundRect(x, y, w, h, radius, color, o) {
+      o = o || {};
+      const c = toColor(color);
+      const c2 = o.color2 ? toColor(o.color2) : [1, 1, 1, -1];
+      n.uiRound(x, y, w, h, radius || 0, c[0], c[1], c[2], c[3], o.border || 0, c2[0], c2[1], c2[2], c2[3]);
+    },
+    // Anillo o arco. o = { value: 0..1 (cuanto se rellena), from: grados desde arriba (sentido del reloj) }
+    ring(x, y, radius, thickness, color, o) {
+      o = o || {};
+      const c = toColor(color);
+      const v = o.value === undefined ? 1 : Math.max(0, Math.min(1, o.value));
+      if (v <= 0) return;
+      n.uiRing(x, y, radius, thickness, c[0], c[1], c[2], c[3], (o.from || 0) * Math.PI / 180, v * Math.PI * 2);
+    },
+    // Linea con puntas redondas.
+    line(x1, y1, x2, y2, width, color) {
+      const c = toColor(color);
+      n.uiLine(x1, y1, x2, y2, width || 2, c[0], c[1], c[2], c[3]);
+    },
+    // Triangulo relleno; round = esquinas redondeadas (pixeles).
+    triangle(x1, y1, x2, y2, x3, y3, color, round) {
+      const c = toColor(color);
+      n.uiTri(x1, y1, x2, y2, x3, y3, c[0], c[1], c[2], c[3], round || 0);
+    },
+    // Halo de luz que se desvanece hacia fuera.
+    glow(x, y, radius, color) {
+      const c = toColor(color);
+      n.uiGlow(x, y, radius, c[0], c[1], c[2], c[3]);
     },
     rect(x, y, w, h, color) {
       const c = toColor(color);
@@ -250,7 +289,12 @@ const char* kPrelude = R"JS(
       n.uiImage(String(name), x, y, w, h, c[0], c[1], c[2], c[3], u0, v0, u1, v1, !o.smooth);
     },
     imageSize(name) { const s = n.imageSize(String(name)); return { width: s[0], height: s[1] }; },
-    textWidth(t, size) { return n.uiTextWidth(String(t), size || 24); },
+    // Ancho de un texto. o = { font, spacing } igual que en ui.text (sin font = fuente de pixeles)
+    textWidth(t, size, o) {
+      const f = o && typeof o === "object" ? o.font : undefined, w = typeof f === "number" ? f : WEIGHT[f];
+      if (w === undefined) return n.uiTextWidth(String(t), size || 24);
+      return n.uiTextWidth(String(t), size || 24, (o && o.spacing) || 0, w);
+    },
     // Boton: lo dibuja y devuelve true si lo tocaron en este frame (multitactil).
     button(t, x, y, w, h, o) {
       o = o || {};
@@ -854,8 +898,56 @@ NATIVE(n_uiText) {
 }
 
 NATIVE(n_uiTextWidth) {
-    return JS_NewFloat64(ctx, engineOf(ctx)->overlay().textWidth(str(ctx, ARG(0)), static_cast<float>(num(ctx, ARG(1), 24))));
+    float size = static_cast<float>(num(ctx, ARG(1), 24));
+    if (argc > 3)
+        return JS_NewFloat64(ctx, engineOf(ctx)->overlay().textWidth(str(ctx, ARG(0)), size, static_cast<float>(num(ctx, ARG(2), 0)),
+                                                                   static_cast<float>(num(ctx, ARG(3), 0.62))));
+    return JS_NewFloat64(ctx, engineOf(ctx)->overlay().textWidth(str(ctx, ARG(0)), size));
 }
+
+#define F(i, d) static_cast<float>(num(ctx, ARG(i), d))
+
+// Formas suaves (estilo Nioro Box): tarjetas redondeadas, anillos, lineas, halos y fuente lineal.
+NATIVE(n_uiRound) {  // x, y, w, h, radio, r, g, b, a, borde, r2, g2, b2, a2 (a2 < 0 = sin degradado)
+    Color c{F(5, 1), F(6, 1), F(7, 1), F(8, 1)};
+    Color c2{F(10, 1), F(11, 1), F(12, 1), F(13, -1)};
+    engineOf(ctx)->overlay().roundRect(F(0, 0), F(1, 0), F(2, 0), F(3, 0), F(4, 0), c, F(9, 0), c2.a >= 0 ? &c2 : nullptr);
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_uiRing) {  // cx, cy, radio, grosor, r, g, b, a, inicio, barrido (radianes)
+    Color c{F(4, 1), F(5, 1), F(6, 1), F(7, 1)};
+    engineOf(ctx)->overlay().ring(F(0, 0), F(1, 0), F(2, 10), F(3, 2), c, F(8, 0), F(9, 6.2831853f));
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_uiLine) {  // x0, y0, x1, y1, ancho, r, g, b, a
+    Color c{F(5, 1), F(6, 1), F(7, 1), F(8, 1)};
+    engineOf(ctx)->overlay().line(F(0, 0), F(1, 0), F(2, 0), F(3, 0), F(4, 2), c);
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_uiTri) {  // x0, y0, x1, y1, x2, y2, r, g, b, a, redondeo
+    Color c{F(6, 1), F(7, 1), F(8, 1), F(9, 1)};
+    engineOf(ctx)->overlay().triangle(F(0, 0), F(1, 0), F(2, 0), F(3, 0), F(4, 0), F(5, 0), c, F(10, 0));
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_uiGlow) {  // cx, cy, radio, r, g, b, a
+    Color c{F(3, 1), F(4, 1), F(5, 1), F(6, 1)};
+    engineOf(ctx)->overlay().glow(F(0, 0), F(1, 0), F(2, 100), c);
+    return JS_UNDEFINED;
+}
+
+NATIVE(n_uiTextLine) {  // texto, x, y, size, r, g, b, a, align, grosor, separacion
+    Color c{F(4, 1), F(5, 1), F(6, 1), F(7, 1)};
+    int align = static_cast<int>(num(ctx, ARG(8), 0));
+    engineOf(ctx)->overlay().textLine(str(ctx, ARG(0)), F(1, 0), F(2, 0), F(3, 24), c,
+                                      static_cast<TextAlign>(align < 0 || align > 2 ? 0 : align), F(9, 0.6f), F(10, 0));
+    return JS_UNDEFINED;
+}
+
+#undef F
 
 NATIVE(n_loadSave) {
     (void)argc; (void)argv;
@@ -1641,7 +1733,13 @@ const NativeFn kNatives[] = {
     {"camera3D", n_camera3D, 0},
     {"uiRect", n_uiRect, 8},
     {"uiText", n_uiText, 9},
-    {"uiTextWidth", n_uiTextWidth, 2},
+    {"uiTextWidth", n_uiTextWidth, 4},
+    {"uiRound", n_uiRound, 14},
+    {"uiRing", n_uiRing, 10},
+    {"uiLine", n_uiLine, 9},
+    {"uiGlow", n_uiGlow, 7},
+    {"uiTri", n_uiTri, 11},
+    {"uiTextLine", n_uiTextLine, 11},
     {"loadSave", n_loadSave, 0},
     {"writeSave", n_writeSave, 1},
 };
